@@ -92,22 +92,29 @@ public final class AntiCheatDetector {
         return connection == null ? 0 : connection.getCommands().getRoot().getChildren().size();
     }
 
+    /** Splits a message into words of letters and digits. */
+    private static final Pattern WORD = Pattern.compile("[a-z0-9]+");
+
     /**
-     * The anti-cheat named by a chat alert, or null. The message must name a known anti-cheat as
-     * a whole word near its start and use alert wording, so ordinary chat mentioning a name does
-     * not count.
+     * The anti-cheat named by a chat alert, or null.
+     *
+     * <p>Alerts lead with the anti-cheat's name ("Grim > ...", "[Vulcan] ...", "NCP: ..."), sometimes
+     * after one tag such as "[AC]". So only the first two words are checked, and the message must
+     * use alert wording. Player chat that merely mentions a name later on ("polar bears flagged")
+     * does not count, and vanilla player chat ("&lt;name&gt; ...") is ignored outright.
      */
     public static Known matchAlert(String text) {
-        if (text == null || text.isEmpty() || !ALERT_WORDS.matcher(text).find()) return null;
-        String head = text.length() > 48 ? text.substring(0, 48) : text;
-        String lower = head.toLowerCase(Locale.ROOT);
-        for (Known k : KNOWN) {
-            for (String id : k.ids()) {
-                if (id.length() < 4) continue; // too short to trust inside free text (ac, lac, acr)
-                if (Pattern.compile("(^|[^a-z0-9])" + Pattern.quote(id) + "([^a-z0-9]|$)").matcher(lower).find()) return k;
+        if (text == null || text.isEmpty() || text.startsWith("<") || !ALERT_WORDS.matcher(text).find()) return null;
+        var words = WORD.matcher(text.toLowerCase(Locale.ROOT));
+        for (int i = 0; i < 2 && words.find(); i++) {
+            String word = words.group();
+            Known k = byId(word);
+            if (k == null) {
+                for (Known known : KNOWN) {
+                    if (known.name().toLowerCase(Locale.ROOT).equals(word)) { k = known; break; }
+                }
             }
-            String display = k.name().toLowerCase(Locale.ROOT);
-            if (Pattern.compile("(^|[^a-z0-9])" + Pattern.quote(display) + "([^a-z0-9]|$)").matcher(lower).find()) return k;
+            if (k != null) return k;
         }
         return null;
     }
