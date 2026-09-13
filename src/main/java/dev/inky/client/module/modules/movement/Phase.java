@@ -71,6 +71,8 @@ public class Phase extends Module {
         "Walk into a wall or door to come out the other side", false));
     public final BooleanSetting useWindCharges = register(new BooleanSetting("Use Wind Charges",
         "In survival, fire a wind charge at your feet first: servers allow sideways clips right after its blast", true));
+    public final BooleanSetting voidHover = register(new BooleanSetting("Void Hover",
+        "After clipping down under the bedrock, hover with Fly: no blocks can be placed below the world", true));
     public final NumberSetting<Integer> maxClip = register(new NumberSetting<>("Max Clip Distance",
         "Furthest a clip may move you, in blocks; servers cap this at 16, singleplayer allows the full range", 32, 2, 64));
 
@@ -102,6 +104,10 @@ public class Phase extends Module {
     private int windGraceUntil = -1;
     private boolean warnedNoCharges;
 
+    /** Fly was switched on by Void Hover, and its mode before that, so it can be put back. */
+    private boolean flyEnabledForVoid;
+    private String flyModeBeforeVoid;
+
     /** Ticks the server skips the sideways check after a wind charge blast (40), minus a safety margin. */
     private static final int WIND_GRACE = 30;
     /** How long to wait for a fired wind charge to land before giving up. */
@@ -113,6 +119,7 @@ public class Phase extends Module {
         closeBehind.visibleWhen(autoDoors::get);
         maxClip.visibleWhen(() -> verticalClip.get() || wallClip.get());
         useWindCharges.visibleWhen(wallClip::get);
+        voidHover.visibleWhen(verticalClip::get);
     }
 
     @Override
@@ -218,12 +225,39 @@ public class Phase extends Module {
             }
             teleport(p, p.getX(), p.getY() + dy, p.getZ(), false);
             InkyClient.NOTIFICATIONS.push("Clipped " + way + " " + blocks + " blocks", true);
+            afterVerticalClip(p);
             return true;
         }
         InkyClient.NOTIFICATIONS.push(passedSolid
             ? "No open space " + way + " within " + search + " blocks"
             : "Nothing to clip through " + way, false);
         return false;
+    }
+
+    /**
+     * Below the bottom of the world there are no blocks at all: the server refuses to place any, and
+     * below 64 blocks under it the void hurts 4 health a tick. After clipping down there, Void Hover
+     * turns on Fly (Motion, with Anti Kick) so you hover instead of falling in. Clipping back up above
+     * the world turns it off again and restores the Fly mode you had.
+     */
+    private void afterVerticalClip(LocalPlayer p) {
+        Fly fly = Fly.INSTANCE;
+        if (fly == null || mc.level == null) return;
+        boolean belowWorld = p.getY() < mc.level.getMinY();
+        if (belowWorld && voidHover.get()) {
+            if (!fly.isEnabled()) {
+                flyModeBeforeVoid = fly.mode.getValue().name();
+                fly.mode.setValueByName("MOTION");
+                fly.antiKick.setValue(true);
+                fly.enable();
+                flyEnabledForVoid = true;
+            }
+            InkyClient.NOTIFICATIONS.push("Below the world: hovering with Fly (no blocks can be placed here)", true);
+        } else if (!belowWorld && flyEnabledForVoid) {
+            flyEnabledForVoid = false;
+            if (fly.isEnabled()) fly.disable();
+            if (flyModeBeforeVoid != null) fly.mode.setValueByName(flyModeBeforeVoid);
+        }
     }
 
     /** Wall clip on demand, for the self-test. Returns true when it clipped or fired a wind charge. */
