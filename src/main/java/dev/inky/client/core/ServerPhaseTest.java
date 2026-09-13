@@ -4,6 +4,13 @@ import dev.inky.client.InkyClient;
 import dev.inky.client.module.modules.movement.Phase;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.EntityHitResult;
 
 import java.util.Locale;
 
@@ -25,6 +32,7 @@ public final class ServerPhaseTest {
     private static int ticks;
     private static double before;
     private static BlockPos base;
+    private static double doorMinX, doorMaxX, boatX;
 
     private ServerPhaseTest() {}
 
@@ -92,7 +100,59 @@ public final class ServerPhaseTest {
                 log(mc, "wall clip WITH a wind charge: fired " + phase.wallClipNow());
             }
             case 530 -> log(mc, "60 ticks later: moved " + fmt(mc.player.getX() - before) + " sideways (expected +2.00: kept)");
+            // -- Boat dismount through a closed iron door ------------------------------------
             case 550 -> {
+                int x = base.getX(), y = base.getY(), z = base.getZ();
+                command(mc, String.format("fill %d %d %d %d %d %d glass", x - 2, y - 1, z - 2, x + 8, y + 4, z + 2));
+                command(mc, String.format("fill %d %d %d %d %d %d air", x - 1, y, z - 1, x + 7, y + 3, z + 1));
+                command(mc, String.format("fill %d %d %d %d %d %d stone", x - 1, y - 1, z - 1, x + 7, y - 1, z + 1));
+                command(mc, String.format("fill %d %d %d %d %d %d stone", x + 4, y, z - 1, x + 4, y + 2, z + 1));
+                // facing=west puts the closed slab on the far (+X) edge of the door block. With the slab on
+                // the near edge (facing=east) the dismount spot lands inside the door block, which is not a
+                // valid floor, so the game falls back to leaving you where the boat is.
+                command(mc, String.format("setblock %d %d %d minecraft:iron_door[facing=west,half=lower]", x + 4, y, z));
+                command(mc, String.format("setblock %d %d %d minecraft:iron_door[facing=west,half=upper]", x + 4, y + 1, z));
+                centre(mc);
+            }
+            case 580 -> {
+                BlockPos door = base.offset(4, 0, 0);
+                AABB shape = mc.level.getBlockState(door).getCollisionShape(mc.level, door).bounds();
+                doorMinX = door.getX() + shape.minX;
+                doorMaxX = door.getX() + shape.maxX;
+                boatX = doorMinX - 0.70; // boat half width is 0.6875: flush against the door on this side
+                log(mc, "door block " + mc.level.getBlockState(door).getBlock() + ", slab x " + fmt(doorMinX) + ".." + fmt(doorMaxX)
+                        + ", summoning boat at x " + fmt(boatX));
+                command(mc, String.format(Locale.ROOT, "summon minecraft:oak_boat %.3f %d %.3f {Rotation:[-90f,0f]}",
+                        boatX, base.getY(), base.getZ() + 0.5));
+            }
+            case 600 -> {
+                Entity boat = null;
+                for (Entity e : mc.level.entitiesForRendering()) {
+                    if (e instanceof AbstractBoat && e.distanceTo(mc.player) < 6) boat = e;
+                }
+                if (boat == null) {
+                    log(mc, "no boat found near the player");
+                } else {
+                    var result = mc.gameMode.interact(mc.player, boat, new EntityHitResult(boat, boat.position()), InteractionHand.MAIN_HAND);
+                    log(mc, "boat at x " + fmt(boat.getX()) + ", interact result " + result);
+                }
+            }
+            case 620 -> {
+                mc.player.setYRot(-90f); // face +X, toward the door
+                log(mc, "riding " + (mc.player.getVehicle() != null ? mc.player.getVehicle().getType().toShortString() : "nothing"));
+            }
+            case 640 -> mc.getConnection().send(new ServerboundPlayerInputPacket(new Input(false, false, false, false, false, true, false)));
+            case 645 -> mc.getConnection().send(new ServerboundPlayerInputPacket(new Input(false, false, false, false, false, false, false)));
+            case 670 -> {
+                double px = mc.player.getX();
+                boolean through = px - 0.3 >= doorMaxX;
+                log(mc, "after sneaking out of the boat: player x " + fmt(px) + ", door slab " + fmt(doorMinX) + ".." + fmt(doorMaxX)
+                        + ", riding " + (mc.player.getVehicle() != null) + " -> " + (through ? "THROUGH the door" : "still on this side"));
+            }
+            case 700 -> {
+                log(mc, "40 ticks later: player x " + fmt(mc.player.getX()) + " (door slab ends at " + fmt(doorMaxX) + ")");
+            }
+            case 720 -> {
                 log(mc, "done");
                 mc.stop();
             }
