@@ -41,10 +41,17 @@ import java.util.Map;
  *       closes them behind you. It is an ordinary interaction, so it works everywhere.</li>
  *   <li><b>Vertical Clip</b> puts you in the first open space above the ceiling or below the
  *       floor. The server ignores height differences when it checks a move, so this works in
- *       survival and creative (up to 9 blocks at once).</li>
+ *       survival and creative.</li>
  *   <li><b>Wall Clip</b> does the same sideways. The server only allows sideways mismatches in
  *       creative; in survival it puts you back, and Wall Clip tells you and pauses.</li>
  * </ul>
+ *
+ * <p><b>Distance.</b> A multiplayer server also rejects moving more than 10 blocks per movement
+ * packet it received that tick (at most 5 counted; more than 5 counts as 1). A clip therefore
+ * sends two packets at your current position first, then the clip itself: three packets allow
+ * about 17 blocks, and even if the game's own position packets land in the same server tick the
+ * total stays within 5. Clips are capped at {@value #SERVER_MAX_CLIP} blocks on servers.
+ * Singleplayer skips that check, so there the Max Clip Distance setting is the only limit.
  */
 public class Phase extends Module {
 
@@ -58,8 +65,13 @@ public class Phase extends Module {
         "Look up and jump, or look down and sneak, to go through the ceiling or floor (also Page Up / Page Down)", true));
     public final BooleanSetting wallClip = register(new BooleanSetting("Wall Clip",
         "Walk into a wall to come out the other side; servers only allow this in creative", false));
-    public final NumberSetting<Integer> clipRange = register(new NumberSetting<>("Clip Range",
-        "Furthest a clip may move you, in blocks", 9, 2, 9));
+    public final NumberSetting<Integer> maxClip = register(new NumberSetting<>("Max Clip Distance",
+        "Furthest a clip may move you, in blocks; servers cap this at 16, singleplayer allows the full range", 32, 2, 64));
+
+    /** Furthest a single clip may move you on a multiplayer server. */
+    static final int SERVER_MAX_CLIP = 16;
+    /** Movement packets sent at your current position before a clip, to raise the server's per-tick limit. */
+    private static final int FILLER_PACKETS = 2;
 
     private static final int CLIP_COOLDOWN = 10;
     private static final int DOOR_COOLDOWN = 10;
@@ -82,7 +94,7 @@ public class Phase extends Module {
         super("Phase", "Walk through doors, clip through floors, ceilings and walls", Category.MOVEMENT);
         INSTANCE = this;
         closeBehind.visibleWhen(autoDoors::get);
-        clipRange.visibleWhen(() -> verticalClip.get() || wallClip.get());
+        maxClip.visibleWhen(() -> verticalClip.get() || wallClip.get());
     }
 
     @Override
@@ -139,6 +151,16 @@ public class Phase extends Module {
         return clipVertical(p, dir);
     }
 
+    /** Singleplayer skips the server's distance check, so only the setting limits clips there. */
+    private boolean onServer() {
+        return !mc.hasSingleplayerServer();
+    }
+
+    /** The furthest a clip may go right now: the setting, capped on multiplayer servers. */
+    private int clipLimit() {
+        return onServer() ? Math.min(maxClip.asInt(), SERVER_MAX_CLIP) : maxClip.asInt();
+    }
+
     /** True when there is a solid block within a block of your head, i.e. a ceiling to clip through. */
     private boolean hasBlockAbove(LocalPlayer p) {
         return !mc.level.noCollision(p, p.getBoundingBox().move(0, 1.0, 0));
@@ -152,17 +174,26 @@ public class Phase extends Module {
         // Clip from a whole-block height, so you land flush on the block instead of inside its top.
         double baseY = dir > 0 ? Math.ceil(p.getY() - 1.0E-4) : Math.floor(p.getY() + 1.0E-4);
         double shift = baseY - p.getY();
+        int limit = clipLimit();
+        // Search past the limit, so a clip that is only blocked by the server cap can say so.
+        int search = Math.max(limit, maxClip.asInt());
         boolean passedSolid = false;
-        for (int d = 1; d <= clipRange.asInt(); d++) {
+        for (int d = 1; d <= search; d++) {
             double dy = shift + dir * d;
             if (!mc.level.noCollision(p, box.move(0, dy, 0))) { passedSolid = true; continue; }
             if (!passedSolid) continue; // open space right next to you: that is a jump or a fall, not a clip
+            int blocks = (int) Math.round(Math.abs(dy));
+            if (blocks > limit) {
+                InkyClient.NOTIFICATIONS.push("Open space is " + blocks + " blocks " + way
+                    + "; servers allow " + SERVER_MAX_CLIP + " per clip", false);
+                return false;
+            }
             teleport(p, p.getX(), p.getY() + dy, p.getZ(), false);
-            InkyClient.NOTIFICATIONS.push("Clipped " + way + " " + Math.round(Math.abs(dy)) + " blocks", true);
+            InkyClient.NOTIFICATIONS.push("Clipped " + way + " " + blocks + " blocks", true);
             return true;
         }
         InkyClient.NOTIFICATIONS.push(passedSolid
-            ? "No open space " + way + " within " + clipRange.asInt() + " blocks"
+            ? "No open space " + way + " within " + search + " blocks"
             : "Nothing to clip through " + way, false);
         return false;
     }
@@ -181,7 +212,7 @@ public class Phase extends Module {
         if (Math.abs(dx) > Math.abs(dz)) { dx = Math.signum(dx); dz = 0; } else { dz = Math.signum(dz); dx = 0; }
         AABB box = p.getBoundingBox();
         boolean passedSolid = false;
-        for (double d = 0.25; d <= clipRange.asInt(); d += 0.25) {
+        for (double d = 0.25; d <= clipLimit(); d += 0.25) {
             if (!mc.level.noCollision(p, box.move(dx * d, 0, dz * d))) { passedSolid = true; continue; }
             if (!passedSolid) continue;
             teleport(p, p.getX() + dx * d, p.getY(), p.getZ() + dz * d, true);
@@ -191,6 +222,13 @@ public class Phase extends Module {
     }
 
     private void teleport(LocalPlayer p, double x, double y, double z, boolean wall) {
+        if (onServer()) {
+            // Each movement packet the server receives in a tick adds 10 blocks to what it lets you
+            // move that tick. Packets at your own position change nothing but raise that allowance.
+            for (int i = 0; i < FILLER_PACKETS; i++) {
+                p.connection.send(new ServerboundMovePlayerPacket.Pos(p.getX(), p.getY(), p.getZ(), p.onGround(), p.horizontalCollision));
+            }
+        }
         p.setPos(x, y, z);
         p.setDeltaMovement(Vec3.ZERO);
         p.fallDistance = 0;

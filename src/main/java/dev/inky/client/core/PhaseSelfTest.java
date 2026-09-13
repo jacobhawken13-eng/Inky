@@ -15,14 +15,19 @@ import java.util.Locale;
 /**
  * Development aid, off unless launched with {@code -Dinky.testPhase=true} straight into a
  * singleplayer world (quick play). Switches to survival on peaceful and builds a sealed test room
- * through the integrated server (a one-block ceiling overhead and a one-block wall ahead), then
- * clips up, down and through the wall, waits long enough for the server to reject each move, and
- * logs where the player ended up with {@code [phasetest]}. The integrated server runs the same
- * collision checks as a dedicated one, so a clip that sticks here is accepted by vanilla servers.
+ * through the integrated server (a ceiling {@value #CEILING} blocks thick overhead and a one-block
+ * wall ahead), then clips up, down and through the wall, waits long enough for the server to
+ * reject each move, and logs where the player ended up with {@code [phasetest]}. The integrated
+ * server runs the same collision checks as a dedicated one (but not the distance check, which
+ * singleplayer skips).
  */
 public final class PhaseSelfTest {
 
     private static final boolean ENABLED = Boolean.getBoolean("inky.testPhase");
+    /** Ceiling thickness: thicker than the old 9-block clip limit. */
+    private static final int CEILING = 12;
+    private static final int ROOF = 2 + CEILING + 3;
+
     private static int ticks;
     private static double before;
     private static BlockPos base;
@@ -38,6 +43,7 @@ public final class PhaseSelfTest {
             case 100 -> {
                 phase.enable();
                 phase.wallClip.setValue(true);
+                phase.maxClip.setValueRaw(32);
                 base = mc.player.blockPosition();
                 originalMode = mc.gameMode != null ? mc.gameMode.getPlayerMode() : GameType.CREATIVE;
                 prepareServer(mc, GameType.SURVIVAL, true);
@@ -45,17 +51,17 @@ public final class PhaseSelfTest {
             }
             case 110 -> centre(mc);
             case 130 -> {
-                log(mc, "game mode " + mc.gameMode.getPlayerMode() + ", difficulty " + mc.level.getDifficulty());
+                log(mc, "game mode " + mc.gameMode.getPlayerMode() + ", ceiling " + CEILING + " blocks thick");
                 before = mc.player.getY();
                 log(mc, "clipUp returned " + phase.clipUp());
             }
             case 170 -> {
-                log(mc, "40 ticks after clip up: moved " + fmt(mc.player.getY() - before) + " (expected +3.00)");
+                log(mc, "40 ticks after clip up: moved " + fmt(mc.player.getY() - before) + " (expected +" + (CEILING + 2) + ".00)");
                 before = mc.player.getY();
                 log(mc, "clipDown returned " + phase.clipDown());
             }
             case 210 -> {
-                log(mc, "40 ticks after clip down: moved " + fmt(mc.player.getY() - before) + " (expected -3.00)");
+                log(mc, "40 ticks after clip down: moved " + fmt(mc.player.getY() - before) + " (expected -" + (CEILING + 2) + ".00)");
                 centre(mc);
             }
             case 220 -> {
@@ -99,8 +105,9 @@ public final class PhaseSelfTest {
     }
 
     /**
-     * A sealed room: floor, a one-block ceiling with two blocks of air above it, a one-block wall
-     * one block ahead (+X), and walls all round so nothing outside can push the player.
+     * A sealed room: floor, a ceiling {@value #CEILING} blocks thick with two blocks of air above it
+     * under a roof, a one-block wall one block ahead (+X), and glass all round so nothing outside
+     * can push the player.
      */
     private static void buildRoom(Minecraft mc, BlockPos base) {
         var server = mc.getSingleplayerServer();
@@ -117,10 +124,10 @@ public final class PhaseSelfTest {
             for (int dx = -2; dx <= 4; dx++) {
                 for (int dz = -2; dz <= 2; dz++) {
                     boolean edge = dx == -2 || dx == 4 || dz == -2 || dz == 2;
-                    for (int dy = -1; dy <= 5; dy++) {
+                    for (int dy = -1; dy <= ROOF; dy++) {
                         BlockState state;
-                        if (edge) state = glass;                       // sealed sides
-                        else if (dy == -1 || dy == 2 || dy == 5) state = stone; // floor, ceiling, roof
+                        if (edge) state = glass;
+                        else if (dy == -1 || (dy >= 2 && dy < 2 + CEILING) || dy == ROOF) state = stone;
                         else state = air;
                         level.setBlock(base.offset(dx, dy, dz), state, 3);
                     }
