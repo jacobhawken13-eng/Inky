@@ -1,0 +1,157 @@
+package dev.inky.client.module.modules.combat;
+
+import dev.inky.client.core.FriendManager;
+import dev.inky.client.core.RotationManager;
+import dev.inky.client.core.TargetTracker;
+import dev.inky.client.core.setting.BooleanSetting;
+import dev.inky.client.core.setting.EnumSetting;
+import dev.inky.client.core.setting.NumberSetting;
+import dev.inky.client.event.events.TickEvent;
+import dev.inky.client.module.Category;
+import dev.inky.client.module.Module;
+import dev.inky.client.util.CombatUtil;
+import dev.inky.client.util.InventoryUtil;
+import dev.inky.client.util.PlayerUtil;
+import dev.inky.client.util.RotationUtil;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Random;
+
+/**
+ * Attacks nearby entities automatically.
+ *
+ * <p>Separate through-walls range, selectable priority, randomised rate, silent or client
+ * rotation, and optional weapon switching with swap-back.
+ */
+public class KillAura extends Module {
+
+    public enum Priority { CLOSEST, LOWEST_HEALTH, CLOSEST_ANGLE }
+    public enum Rotate   { SILENT, CLIENT, NONE }
+
+    public final NumberSetting<Float>   range      = register(new NumberSetting<>("Range", "Line-of-sight attack range", 4.2f, 1.0, 6.0));
+    public final NumberSetting<Float>   wallRange  = register(new NumberSetting<>("Wall Range", "Through-walls attack range", 3.0f, 0.0, 6.0));
+    public final BooleanSetting         players    = register(new BooleanSetting("Players", "Target players", true));
+    public final BooleanSetting         mobs       = register(new BooleanSetting("Mobs", "Target hostile and neutral mobs", true));
+    public final BooleanSetting         animals    = register(new BooleanSetting("Animals", "Target passive animals", false));
+    public final EnumSetting<Priority>  priority   = register(new EnumSetting<>("Priority", "Target selection", Priority.CLOSEST_ANGLE));
+    public final NumberSetting<Integer> maxTargets = register(new NumberSetting<>("Max Targets", "Entities hit per cycle", 1, 1, 8));
+    public final NumberSetting<Float>   minCps     = register(new NumberSetting<>("Min CPS", "Minimum attacks per second", 8f, 1f, 20f));
+    public final NumberSetting<Float>   maxCps     = register(new NumberSetting<>("Max CPS", "Maximum attacks per second", 12f, 1f, 20f));
+    public final BooleanSetting         syncCooldown = register(new BooleanSetting("Sync Cooldown", "Wait for the vanilla cooldown", true));
+    public final EnumSetting<Rotate>    rotate     = register(new EnumSetting<>("Rotate", "Rotation mode", Rotate.SILENT));
+    public final BooleanSetting         autoSwitch = register(new BooleanSetting("Auto Switch", "Swap to the strongest weapon", false));
+    public final BooleanSetting         swapBack   = register(new BooleanSetting("Swap Back", "Return to the previous slot", true));
+
+    private final Random random = new Random();
+    private long lastAttack;
+    private long nextDelayMs;
+
+    public KillAura() {
+        super("KillAura", "Attacks entities in range automatically", Category.COMBAT);
+    }
+
+    /** A candidate plus its precomputed sort key. */
+    private record Candidate(LivingEntity entity, double key) {}
+
+    public void onEvent(TickEvent event) {
+        if (mc.player == null || mc.level == null || mc.gameMode == null) return;
+        if (mc.gui.screen() != null) return;
+
+        if (syncCooldown.get() && mc.player.getAttackStrengthScale(0f) < 1.0f) return;
+        long now = System.currentTimeMillis();
+        if (now - lastAttack < nextDelayMs) return;
+
+        double scan = Math.max(range.asDouble(), wallRange.asDouble());
+        List<LivingEntity> nearby = PlayerUtil.getNearbyLiving(scan);
+        if (nearby.isEmpty()) return;
+
+        // Sort keys are computed once per entity rather than inside the comparator. A comparator
+        // that raycasts or derives rotations gets called O(n log n) times, not n.
+        List<Candidate> candidates = new ArrayList<>();
+        for (LivingEntity t : nearby) {
+            if (!isValidTarget(t)) continue;
+            candidates.add(new Candidate(t, sortKey(t)));
+        }
+        if (candidates.isEmpty()) return;
+        candidates.sort(Comparator.comparingDouble(Candidate::key));
+
+        LivingEntity primary = candidates.get(0).entity();
+        TargetTracker.set(primary);
+
+        float[] rots = RotationUtil.getEntityRotations(mc.player, primary);
+        switch (rotate.getValue()) {
+            case SILENT -> RotationManager.INSTANCE.face(rots[0], rots[1]);
+            case CLIENT -> {
+                mc.player.setYRot(rots[0]);
+                mc.player.setXRot(Mth.clamp(rots[1], -90f, 90f));
+            }
+            case NONE -> { }
+        }
+
+        int prevSlot = mc.player.getInventory().getSelectedSlot();
+        boolean switched = false;
+        if (autoSwitch.get()) {
+            int weapon = InventoryUtil.findBestWeapon();
+            if (weapon != -1 && weapon != prevSlot) {
+                InventoryUtil.switchToSlot(weapon);
+                switched = true;
+            }
+        }
+
+        int hits = 0;
+        for (Candidate c : candidates) {
+            if (hits >= maxTargets.asInt()) break;
+            mc.gameMode.attack(mc.player, c.entity());
+            mc.player.swing(InteractionHand.MAIN_HAND);
+            hits++;
+        }
+
+        if (switched && swapBack.get()) InventoryUtil.switchToSlot(prevSlot);
+
+        lastAttack = now;
+        nextDelayMs = rollDelay();
+    }
+
+    private double sortKey(LivingEntity t) {
+        return switch (priority.getValue()) {
+            case CLOSEST       -> mc.player.distanceToSqr(t);
+            case LOWEST_HEALTH -> t.getHealth();
+            case CLOSEST_ANGLE -> {
+                float[] r = RotationUtil.getEntityRotations(mc.player, t);
+                yield RotationUtil.angleDifference(mc.player.getYRot(), r[0]);
+            }
+        };
+    }
+
+    private boolean isValidTarget(LivingEntity t) {
+        if (t == mc.player || !t.isAlive()) return false;
+        if (FriendManager.INSTANCE.isFriend(t)) return false;
+
+        boolean isPlayer = t instanceof Player;
+        boolean isAnimal = CombatUtil.isAnimal(t);
+        boolean isMob    = !isPlayer && !isAnimal;
+
+        if (isPlayer && !players.get()) return false;
+        if (isAnimal && !animals.get()) return false;
+        if (isMob    && !mobs.get())    return false;
+
+        double dist = mc.player.distanceTo(t);
+        // Cheap range test first; the line-of-sight raycast only runs for entities that pass it.
+        if (dist > Math.max(range.asDouble(), wallRange.asDouble())) return false;
+        double max = PlayerUtil.hasLineOfSight(t) ? range.asDouble() : wallRange.asDouble();
+        return dist <= max;
+    }
+
+    private long rollDelay() {
+        float lo = Math.min(minCps.asFloat(), maxCps.asFloat());
+        float hi = Math.max(minCps.asFloat(), maxCps.asFloat());
+        float cps = lo + random.nextFloat() * (hi - lo);
+        return (long) (1000f / Math.max(0.1f, cps));
+    }
+}

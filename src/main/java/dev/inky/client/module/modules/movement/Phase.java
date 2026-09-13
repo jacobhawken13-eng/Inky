@@ -1,0 +1,287 @@
+package dev.inky.client.module.modules.movement;
+
+import dev.inky.client.InkyClient;
+import dev.inky.client.core.setting.BooleanSetting;
+import dev.inky.client.core.setting.NumberSetting;
+import dev.inky.client.event.events.TickEvent;
+import dev.inky.client.module.Category;
+import dev.inky.client.module.Module;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
+
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+
+/**
+ * Get through doors, floors, ceilings and walls.
+ *
+ * <p>Every server, singleplayer included, runs the same movement check: a move is accepted only
+ * if it does not put you inside a block you were not already in. That rules out walking through
+ * walls (a "noclip"), but not jumping straight to open space on the other side. Tested against
+ * the integrated server:
+ * <ul>
+ *   <li><b>Auto Doors</b> opens wooden doors, trapdoors and fence gates as you walk into them and
+ *       closes them behind you. It is an ordinary interaction, so it works everywhere.</li>
+ *   <li><b>Vertical Clip</b> puts you in the first open space above the ceiling or below the
+ *       floor. The server ignores height differences when it checks a move, so this works in
+ *       survival and creative (up to 9 blocks at once).</li>
+ *   <li><b>Wall Clip</b> does the same sideways. The server only allows sideways mismatches in
+ *       creative; in survival it puts you back, and Wall Clip tells you and pauses.</li>
+ * </ul>
+ */
+public class Phase extends Module {
+
+    public static Phase INSTANCE;
+
+    public final BooleanSetting autoDoors = register(new BooleanSetting("Auto Doors",
+        "Open wooden doors, trapdoors and fence gates as you walk into them; works on any server", true));
+    public final BooleanSetting closeBehind = register(new BooleanSetting("Close Behind",
+        "Close doors this opened once you are through", true));
+    public final BooleanSetting verticalClip = register(new BooleanSetting("Vertical Clip",
+        "Look up and jump, or look down and sneak, to go through the ceiling or floor (also Page Up / Page Down)", true));
+    public final BooleanSetting wallClip = register(new BooleanSetting("Wall Clip",
+        "Walk into a wall to come out the other side; servers only allow this in creative", false));
+    public final NumberSetting<Integer> clipRange = register(new NumberSetting<>("Clip Range",
+        "Furthest a clip may move you, in blocks", 9, 2, 9));
+
+    private static final int CLIP_COOLDOWN = 10;
+    private static final int DOOR_COOLDOWN = 10;
+    private static final float CLIP_PITCH = 45f;
+    /** A server correction this soon after a clip means the server rejected the clip. */
+    private static final int CORRECTION_WINDOW = 40;
+    private static final int WALL_PAUSE = 100;
+
+    /** Doors this module opened (lower half for doors), with the tick they were opened. */
+    private final Map<BlockPos, Integer> opened = new HashMap<>();
+    /** Last interaction tick per block, so a door is never toggled twice in quick succession. */
+    private final Map<BlockPos, Integer> lastUse = new HashMap<>();
+    private boolean prevJump, prevSneak;
+    private int clipCooldown;
+    private int lastClipTick = -1;
+    private boolean lastClipWasWall;
+    private int wallPausedUntil;
+
+    public Phase() {
+        super("Phase", "Walk through doors, clip through floors, ceilings and walls", Category.MOVEMENT);
+        INSTANCE = this;
+        closeBehind.visibleWhen(autoDoors::get);
+        clipRange.visibleWhen(() -> verticalClip.get() || wallClip.get());
+    }
+
+    @Override
+    protected void onDisable() {
+        opened.clear();
+        lastUse.clear();
+    }
+
+    @Override
+    public void onWorldChanged() {
+        opened.clear();
+        lastUse.clear();
+        lastClipTick = -1;
+    }
+
+    public void onEvent(TickEvent event) {
+        LocalPlayer p = mc.player;
+        if (p == null || mc.level == null || mc.gameMode == null) return;
+        if (clipCooldown > 0) clipCooldown--;
+
+        boolean jump = p.input.keyPresses.jump();
+        boolean sneak = p.input.keyPresses.shift();
+        boolean free = !p.isPassenger();
+
+        if (free && verticalClip.get() && clipCooldown == 0) {
+            if (jump && !prevJump && p.getXRot() <= -CLIP_PITCH && hasBlockAbove(p)) clipVertical(p, 1);
+            else if (sneak && !prevSneak && p.getXRot() >= CLIP_PITCH && p.onGround()) clipVertical(p, -1);
+        }
+        prevJump = jump;
+        prevSneak = sneak;
+
+        if (free && wallClip.get() && clipCooldown == 0 && p.tickCount >= wallPausedUntil
+                && p.horizontalCollision && p.input.getMoveVector().y > 0) {
+            clipWall(p);
+        }
+        if (free && autoDoors.get() && !p.isSecondaryUseActive()) openDoorsAhead(p);
+        if (autoDoors.get() && closeBehind.get()) closePassedDoors(p);
+    }
+
+    // -- Clipping ---------------------------------------------------------------------------
+
+    /** Keybind entry points. Return true when they moved you. */
+    public boolean clipUp()   { return clipFromKey(1); }
+    public boolean clipDown() { return clipFromKey(-1); }
+
+    private boolean clipFromKey(int dir) {
+        LocalPlayer p = mc.player;
+        if (p == null || mc.level == null) return false;
+        if (!isEnabled()) {
+            InkyClient.NOTIFICATIONS.push("Enable Phase to clip", false);
+            return false;
+        }
+        if (p.isPassenger()) return false;
+        return clipVertical(p, dir);
+    }
+
+    /** True when there is a solid block within a block of your head, i.e. a ceiling to clip through. */
+    private boolean hasBlockAbove(LocalPlayer p) {
+        return !mc.level.noCollision(p, p.getBoundingBox().move(0, 1.0, 0));
+    }
+
+    /** Moves straight up (dir 1) or down (dir -1) through solid blocks into the first open space. */
+    private boolean clipVertical(LocalPlayer p, int dir) {
+        clipCooldown = CLIP_COOLDOWN;
+        String way = dir > 0 ? "up" : "down";
+        AABB box = p.getBoundingBox();
+        // Clip from a whole-block height, so you land flush on the block instead of inside its top.
+        double baseY = dir > 0 ? Math.ceil(p.getY() - 1.0E-4) : Math.floor(p.getY() + 1.0E-4);
+        double shift = baseY - p.getY();
+        boolean passedSolid = false;
+        for (int d = 1; d <= clipRange.asInt(); d++) {
+            double dy = shift + dir * d;
+            if (!mc.level.noCollision(p, box.move(0, dy, 0))) { passedSolid = true; continue; }
+            if (!passedSolid) continue; // open space right next to you: that is a jump or a fall, not a clip
+            teleport(p, p.getX(), p.getY() + dy, p.getZ(), false);
+            InkyClient.NOTIFICATIONS.push("Clipped " + way + " " + Math.round(Math.abs(dy)) + " blocks", true);
+            return true;
+        }
+        InkyClient.NOTIFICATIONS.push(passedSolid
+            ? "No open space " + way + " within " + clipRange.asInt() + " blocks"
+            : "Nothing to clip through " + way, false);
+        return false;
+    }
+
+    /** Wall clip on demand, for the self-test. Returns true when it moved you. */
+    public boolean wallClipNow() {
+        return mc.player != null && mc.level != null && clipWall(mc.player);
+    }
+
+    /** Moves through the wall in front of you into the first open space behind it. */
+    private boolean clipWall(LocalPlayer p) {
+        clipCooldown = CLIP_COOLDOWN;
+        double yaw = Math.toRadians(p.getYRot());
+        double dx = -Math.sin(yaw), dz = Math.cos(yaw);
+        // Travel along the nearest axis so you come out square to the wall.
+        if (Math.abs(dx) > Math.abs(dz)) { dx = Math.signum(dx); dz = 0; } else { dz = Math.signum(dz); dx = 0; }
+        AABB box = p.getBoundingBox();
+        boolean passedSolid = false;
+        for (double d = 0.25; d <= clipRange.asInt(); d += 0.25) {
+            if (!mc.level.noCollision(p, box.move(dx * d, 0, dz * d))) { passedSolid = true; continue; }
+            if (!passedSolid) continue;
+            teleport(p, p.getX() + dx * d, p.getY(), p.getZ() + dz * d, true);
+            return true;
+        }
+        return false;
+    }
+
+    private void teleport(LocalPlayer p, double x, double y, double z, boolean wall) {
+        p.setPos(x, y, z);
+        p.setDeltaMovement(Vec3.ZERO);
+        p.fallDistance = 0;
+        p.connection.send(new ServerboundMovePlayerPacket.Pos(x, y, z, false, false));
+        lastClipTick = p.tickCount;
+        lastClipWasWall = wall;
+    }
+
+    /** Called when the server sets the player's position; right after a clip that means it was rejected. */
+    public void onServerCorrection() {
+        LocalPlayer p = mc.player;
+        if (p == null || lastClipTick < 0 || p.tickCount - lastClipTick > CORRECTION_WINDOW) return;
+        lastClipTick = -1;
+        if (lastClipWasWall) {
+            wallPausedUntil = p.tickCount + WALL_PAUSE;
+            InkyClient.NOTIFICATIONS.push("Server blocked the wall clip (only works in creative)", false);
+        } else {
+            InkyClient.NOTIFICATIONS.push("Server blocked the clip", false);
+        }
+    }
+
+    // -- Doors -------------------------------------------------------------------------------
+
+    private static boolean isOpenable(BlockState s) {
+        Block b = s.getBlock();
+        if (!s.hasProperty(BlockStateProperties.OPEN)) return false;
+        if (b instanceof DoorBlock) return DoorBlock.isWoodenDoor(s); // any door you can open by hand
+        if (b instanceof TrapDoorBlock) return b != Blocks.IRON_TRAPDOOR;
+        return b instanceof FenceGateBlock;
+    }
+
+    /** Doors are two blocks tall; track and toggle them by their lower half. */
+    private static BlockPos keyOf(BlockPos pos, BlockState s) {
+        if (s.getBlock() instanceof DoorBlock && s.getValue(DoorBlock.HALF) == DoubleBlockHalf.UPPER) return pos.below();
+        return pos.immutable();
+    }
+
+    private void openDoorsAhead(LocalPlayer p) {
+        Vec2 input = p.input.getMoveVector();
+        double forward = input.y, strafe = input.x;
+        double len = Math.sqrt(forward * forward + strafe * strafe);
+        if (len < 0.1) return;
+        double yaw = Math.toRadians(p.getYRot());
+        double dx = (-Math.sin(yaw) * forward + Math.cos(yaw) * strafe) / len;
+        double dz = ( Math.cos(yaw) * forward + Math.sin(yaw) * strafe) / len;
+
+        // Probe just ahead of you, ignoring the bottom 0.6 so floor trapdoors and steps stay shut.
+        AABB ahead = p.getBoundingBox().move(dx * 0.6, 0, dz * 0.6);
+        AABB probe = new AABB(ahead.minX, ahead.minY + 0.6, ahead.minZ, ahead.maxX, ahead.maxY, ahead.maxZ);
+
+        for (BlockPos pos : BlockPos.betweenClosed(
+                (int) Math.floor(probe.minX), (int) Math.floor(probe.minY), (int) Math.floor(probe.minZ),
+                (int) Math.floor(probe.maxX), (int) Math.floor(probe.maxY), (int) Math.floor(probe.maxZ))) {
+            BlockState s = mc.level.getBlockState(pos);
+            if (!isOpenable(s) || s.getValue(BlockStateProperties.OPEN)) continue;
+            VoxelShape shape = s.getCollisionShape(mc.level, pos);
+            if (shape.isEmpty() || !shape.bounds().move(pos.getX(), pos.getY(), pos.getZ()).intersects(probe)) continue;
+
+            BlockPos key = keyOf(pos, s);
+            if (interact(p, pos, key)) opened.put(key, p.tickCount);
+        }
+    }
+
+    private void closePassedDoors(LocalPlayer p) {
+        Iterator<Map.Entry<BlockPos, Integer>> it = opened.entrySet().iterator();
+        while (it.hasNext()) {
+            BlockPos key = it.next().getKey();
+            BlockState s = mc.level.getBlockState(key);
+            if (!isOpenable(s) || !s.getValue(BlockStateProperties.OPEN)) { it.remove(); continue; }
+
+            // Wait until you are clear of the doorway (both halves for doors), then close it.
+            AABB doorway = new AABB(key).expandTowards(0, s.getBlock() instanceof DoorBlock ? 1 : 0, 0).inflate(0.4);
+            if (p.getBoundingBox().intersects(doorway)) continue;
+            if (!p.isWithinBlockInteractionRange(key, 0.0)) { it.remove(); continue; } // walked off: leave it
+            if (interact(p, key, key)) it.remove();
+        }
+    }
+
+    /** Right-clicks the block from your side. Returns false while the block is on cooldown or out of reach. */
+    private boolean interact(LocalPlayer p, BlockPos pos, BlockPos key) {
+        Integer last = lastUse.get(key);
+        if (last != null && p.tickCount - last < DOOR_COOLDOWN) return false;
+        if (!p.isWithinBlockInteractionRange(pos, 0.0)) return false;
+
+        Vec3 center = Vec3.atCenterOf(pos);
+        Direction face = Direction.getApproximateNearest(p.getEyePosition().subtract(center));
+        Vec3 hit = center.add(face.getStepX() * 0.5, face.getStepY() * 0.5, face.getStepZ() * 0.5);
+        mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, new BlockHitResult(hit, face, pos.immutable(), false));
+        p.swing(InteractionHand.MAIN_HAND);
+        lastUse.put(key, p.tickCount);
+        if (lastUse.size() > 64) lastUse.values().removeIf(t -> p.tickCount - t > DOOR_COOLDOWN);
+        return true;
+    }
+}

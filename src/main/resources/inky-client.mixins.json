@@ -1,0 +1,38 @@
+{
+  "required": true,
+  "package": "dev.inky.client.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "OptionsAccessor",
+    "OptionInstanceAccessor",
+    "PlayerMixin",
+    "LocalPlayerMixin",
+    "GameRendererMixin",
+    "CameraMixin",
+    "EntityMixin",
+    "MouseHandlerMixin",
+    "ClientPacketListenerMixin",
+    "MultiPlayerGameModeMixin",
+    "ConnectionMixin",
+    "MovePlayerPacketAccessor",
+    "RenderSectionRegionMixin",
+    "LiquidBlockMixin",
+    "MinecraftMixin",
+    "FishingHookAccessor",
+    "AbstractContainerScreenAccessor",
+    "GuiRendererMixin",
+    "GameRendererStreamProofMixin",
+    "WeatherEffectRendererMixin",
+    "ScreenEffectRendererMixin",
+    "AvatarRendererMixin",
+    "MinecraftUseItemMixin",
+    "VehicleFlyMixin",
+    "FlyMixin",
+    "VelocityPushMixin",
+    "VelocityFluidMixin",
+    "VelocityBlockPushMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

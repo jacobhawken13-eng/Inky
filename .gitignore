@@ -1,0 +1,24 @@
+# Gradle
+.gradle/
+build/
+out/
+
+# Development run folder: worlds, logs, configs and screenshots from test launches
+run/
+
+# Decompiled Minecraft sources kept only for local reference
+reference/
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+bin/
+
+# OS and misc
+.DS_Store
+Thumbs.db
+*.log
