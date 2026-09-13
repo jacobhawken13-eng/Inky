@@ -26,7 +26,9 @@ public final class PhaseSelfTest {
     private static final boolean ENABLED = Boolean.getBoolean("inky.testPhase");
     /** Ceiling thickness: thicker than the old 9-block clip limit. */
     private static final int CEILING = 12;
-    private static final int ROOF = 2 + CEILING + 3;
+    /** Air between the floor and the ceiling: well above head height, so the clip has to cross a gap first. */
+    private static final int HEADROOM = 4;
+    private static final int ROOF = HEADROOM + CEILING + 3;
 
     private static int ticks;
     private static double before;
@@ -51,17 +53,17 @@ public final class PhaseSelfTest {
             }
             case 110 -> centre(mc);
             case 130 -> {
-                log(mc, "game mode " + mc.gameMode.getPlayerMode() + ", ceiling " + CEILING + " blocks thick");
+                log(mc, "game mode " + mc.gameMode.getPlayerMode() + ", ceiling " + CEILING + " blocks thick with " + HEADROOM + " blocks of headroom");
                 before = mc.player.getY();
                 log(mc, "clipUp returned " + phase.clipUp());
             }
             case 170 -> {
-                log(mc, "40 ticks after clip up: moved " + fmt(mc.player.getY() - before) + " (expected +" + (CEILING + 2) + ".00)");
+                log(mc, "40 ticks after clip up: moved " + fmt(mc.player.getY() - before) + " (expected +" + (HEADROOM + CEILING) + ".00)");
                 before = mc.player.getY();
                 log(mc, "clipDown returned " + phase.clipDown());
             }
             case 210 -> {
-                log(mc, "40 ticks after clip down: moved " + fmt(mc.player.getY() - before) + " (expected -" + (CEILING + 2) + ".00)");
+                log(mc, "40 ticks after clip down: moved " + fmt(mc.player.getY() - before) + " (expected -" + (HEADROOM + CEILING) + ".00)");
                 centre(mc);
             }
             case 220 -> {
@@ -127,7 +129,7 @@ public final class PhaseSelfTest {
                     for (int dy = -1; dy <= ROOF; dy++) {
                         BlockState state;
                         if (edge) state = glass;
-                        else if (dy == -1 || (dy >= 2 && dy < 2 + CEILING) || dy == ROOF) state = stone;
+                        else if (dy == -1 || (dy >= HEADROOM && dy < HEADROOM + CEILING) || dy == ROOF) state = stone;
                         else state = air;
                         level.setBlock(base.offset(dx, dy, dz), state, 3);
                     }

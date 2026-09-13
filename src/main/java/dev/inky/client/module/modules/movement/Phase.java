@@ -62,7 +62,7 @@ public class Phase extends Module {
     public final BooleanSetting closeBehind = register(new BooleanSetting("Close Behind",
         "Close doors this opened once you are through", true));
     public final BooleanSetting verticalClip = register(new BooleanSetting("Vertical Clip",
-        "Look up and jump, or look down and sneak, to go through the ceiling or floor (also Page Up / Page Down)", true));
+        "Look up and jump under any ceiling in range, or look down and sneak, to clip through (also Page Up / Page Down)", true));
     public final BooleanSetting wallClip = register(new BooleanSetting("Wall Clip",
         "Walk into a wall to come out the other side; servers only allow this in creative", false));
     public final NumberSetting<Integer> maxClip = register(new NumberSetting<>("Max Clip Distance",
@@ -120,7 +120,7 @@ public class Phase extends Module {
         boolean free = !p.isPassenger();
 
         if (free && verticalClip.get() && clipCooldown == 0) {
-            if (jump && !prevJump && p.getXRot() <= -CLIP_PITCH && hasBlockAbove(p)) clipVertical(p, 1);
+            if (jump && !prevJump && p.getXRot() <= -CLIP_PITCH && hasSolidWithinRange(p, 1)) clipVertical(p, 1);
             else if (sneak && !prevSneak && p.getXRot() >= CLIP_PITCH && p.onGround()) clipVertical(p, -1);
         }
         prevJump = jump;
@@ -161,9 +161,19 @@ public class Phase extends Module {
         return onServer() ? Math.min(maxClip.asInt(), SERVER_MAX_CLIP) : maxClip.asInt();
     }
 
-    /** True when there is a solid block within a block of your head, i.e. a ceiling to clip through. */
-    private boolean hasBlockAbove(LocalPlayer p) {
-        return !mc.level.noCollision(p, p.getBoundingBox().move(0, 1.0, 0));
+    /**
+     * True when a solid block lies within clip range above (dir 1) or below (dir -1), i.e. there
+     * is something to clip through. The look-up-and-jump gesture only fires then, so in open sky
+     * it stays an ordinary jump. It used to require a block right against your head, so a ceiling
+     * with any headroom under it could only be clipped with the key.
+     */
+    private boolean hasSolidWithinRange(LocalPlayer p, int dir) {
+        AABB box = p.getBoundingBox();
+        int range = Math.max(clipLimit(), maxClip.asInt());
+        for (int d = 1; d <= range; d++) {
+            if (!mc.level.noCollision(p, box.move(0, dir * d, 0))) return true;
+        }
+        return false;
     }
 
     /** Moves straight up (dir 1) or down (dir -1) through solid blocks into the first open space. */
