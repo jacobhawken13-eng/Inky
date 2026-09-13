@@ -6,11 +6,13 @@ import dev.inky.client.core.setting.NumberSetting;
 import dev.inky.client.event.events.TickEvent;
 import dev.inky.client.module.Category;
 import dev.inky.client.module.Module;
+import dev.inky.client.util.InventoryUtil;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
@@ -42,8 +44,10 @@ import java.util.Map;
  *   <li><b>Vertical Clip</b> puts you in the first open space above the ceiling or below the
  *       floor. The server ignores height differences when it checks a move, so this works in
  *       survival and creative.</li>
- *   <li><b>Wall Clip</b> does the same sideways. The server only allows sideways mismatches in
- *       creative; in survival it puts you back, and Wall Clip tells you and pauses.</li>
+ *   <li><b>Wall Clip</b> does the same sideways. The server normally only allows sideways
+ *       mismatches in creative, but it also skips that check for 40 ticks after a wind charge's
+ *       blast hits you (so wind-charge launches are not flagged). In survival Wall Clip therefore
+ *       fires a wind charge at your feet and clips the moment its blast reaches you.</li>
  * </ul>
  *
  * <p><b>Distance.</b> A multiplayer server also rejects moving more than 10 blocks per movement
@@ -64,7 +68,9 @@ public class Phase extends Module {
     public final BooleanSetting verticalClip = register(new BooleanSetting("Vertical Clip",
         "Look up and jump under any ceiling in range, or look down and sneak, to clip through (also Page Up / Page Down)", true));
     public final BooleanSetting wallClip = register(new BooleanSetting("Wall Clip",
-        "Walk into a wall to come out the other side; servers only allow this in creative", false));
+        "Walk into a wall or door to come out the other side", false));
+    public final BooleanSetting useWindCharges = register(new BooleanSetting("Use Wind Charges",
+        "In survival, fire a wind charge at your feet first: servers allow sideways clips right after its blast", true));
     public final NumberSetting<Integer> maxClip = register(new NumberSetting<>("Max Clip Distance",
         "Furthest a clip may move you, in blocks; servers cap this at 16, singleplayer allows the full range", 32, 2, 64));
 
@@ -90,11 +96,23 @@ public class Phase extends Module {
     private boolean lastClipWasWall;
     private int wallPausedUntil;
 
+    /** Tick until which a fired wind charge is still expected to land; -1 when none is in flight. */
+    private int windChargeDeadline = -1;
+    /** Tick until which the server's post-blast window is known to be open. */
+    private int windGraceUntil = -1;
+    private boolean warnedNoCharges;
+
+    /** Ticks the server skips the sideways check after a wind charge blast (40), minus a safety margin. */
+    private static final int WIND_GRACE = 30;
+    /** How long to wait for a fired wind charge to land before giving up. */
+    private static final int WIND_TIMEOUT = 20;
+
     public Phase() {
         super("Phase", "Walk through doors, clip through floors, ceilings and walls", Category.MOVEMENT);
         INSTANCE = this;
         closeBehind.visibleWhen(autoDoors::get);
         maxClip.visibleWhen(() -> verticalClip.get() || wallClip.get());
+        useWindCharges.visibleWhen(wallClip::get);
     }
 
     @Override
@@ -128,7 +146,7 @@ public class Phase extends Module {
 
         if (free && wallClip.get() && clipCooldown == 0 && p.tickCount >= wallPausedUntil
                 && p.horizontalCollision && p.input.getMoveVector().y > 0) {
-            clipWall(p);
+            tryWallClip(p);
         }
         if (free && autoDoors.get() && !p.isSecondaryUseActive()) openDoorsAhead(p);
         if (autoDoors.get() && closeBehind.get()) closePassedDoors(p);
@@ -208,14 +226,13 @@ public class Phase extends Module {
         return false;
     }
 
-    /** Wall clip on demand, for the self-test. Returns true when it moved you. */
+    /** Wall clip on demand, for the self-test. Returns true when it clipped or fired a wind charge. */
     public boolean wallClipNow() {
-        return mc.player != null && mc.level != null && clipWall(mc.player);
+        return mc.player != null && mc.level != null && tryWallClip(mc.player);
     }
 
-    /** Moves through the wall in front of you into the first open space behind it. */
-    private boolean clipWall(LocalPlayer p) {
-        clipCooldown = CLIP_COOLDOWN;
+    /** Where a wall clip would land right now, or null when there is no open space behind the wall. */
+    private Vec3 wallClipTarget(LocalPlayer p) {
         double yaw = Math.toRadians(p.getYRot());
         double dx = -Math.sin(yaw), dz = Math.cos(yaw);
         // Travel along the nearest axis so you come out square to the wall.
@@ -225,10 +242,68 @@ public class Phase extends Module {
         for (double d = 0.25; d <= clipLimit(); d += 0.25) {
             if (!mc.level.noCollision(p, box.move(dx * d, 0, dz * d))) { passedSolid = true; continue; }
             if (!passedSolid) continue;
-            teleport(p, p.getX() + dx * d, p.getY(), p.getZ() + dz * d, true);
-            return true;
+            return new Vec3(p.getX() + dx * d, p.getY(), p.getZ() + dz * d);
         }
-        return false;
+        return null;
+    }
+
+    /**
+     * Starts a wall clip. In creative, or during a wind charge's grace window, it clips at once. In
+     * survival with Use Wind Charges, it fires a wind charge at your feet and clips when the blast
+     * arrives ({@link #onExplosionKnockback}). Returns true when it clipped or fired.
+     */
+    private boolean tryWallClip(LocalPlayer p) {
+        if (wallClipTarget(p) == null) return false; // nothing to come out into: do not waste a charge
+        boolean graceOpen = windGraceUntil >= p.tickCount;
+        if (p.isCreative() || graceOpen || !useWindCharges.get()) return clipWall(p);
+        if (windChargeDeadline >= p.tickCount) return false; // one already in flight
+
+        int slot = InventoryUtil.findItemHotbar(Items.WIND_CHARGE);
+        if (slot < 0) {
+            if (!warnedNoCharges) {
+                warnedNoCharges = true;
+                InkyClient.NOTIFICATIONS.push("Wall Clip needs wind charges in your hotbar (survival)", false);
+            }
+            wallPausedUntil = p.tickCount + WALL_PAUSE;
+            return false;
+        }
+        if (p.getCooldowns().isOnCooldown(p.getInventory().getItem(slot))) return false;
+
+        // Fire straight down at your feet. The use packet carries your rotation, so look down for
+        // the use itself and turn straight back.
+        int previous = p.getInventory().getSelectedSlot();
+        float pitch = p.getXRot();
+        InventoryUtil.switchToSlot(slot);
+        p.setXRot(90f);
+        mc.gameMode.useItem(p, InteractionHand.MAIN_HAND);
+        p.setXRot(pitch);
+        InventoryUtil.switchToSlot(previous);
+
+        windChargeDeadline = p.tickCount + WIND_TIMEOUT;
+        clipCooldown = WIND_TIMEOUT;
+        return true;
+    }
+
+    /**
+     * Called when an explosion knocks the local player back. If it is the wind charge Wall Clip
+     * fired, the server has just opened its post-blast window, so the clip goes through now.
+     */
+    public void onExplosionKnockback() {
+        LocalPlayer p = mc.player;
+        if (p == null || windChargeDeadline < p.tickCount) return;
+        windChargeDeadline = -1;
+        windGraceUntil = p.tickCount + WIND_GRACE;
+        warnedNoCharges = false;
+        if (!clipWall(p)) InkyClient.NOTIFICATIONS.push("Wind charge landed but there was no space to clip into", false);
+    }
+
+    /** Moves through the wall in front of you into the first open space behind it. */
+    private boolean clipWall(LocalPlayer p) {
+        clipCooldown = CLIP_COOLDOWN;
+        Vec3 target = wallClipTarget(p);
+        if (target == null) return false;
+        teleport(p, target.x, target.y, target.z, true);
+        return true;
     }
 
     /** Test-only: skip the extra packets, to show a long clip is rejected without them. */
@@ -257,7 +332,8 @@ public class Phase extends Module {
         lastClipTick = -1;
         if (lastClipWasWall) {
             wallPausedUntil = p.tickCount + WALL_PAUSE;
-            InkyClient.NOTIFICATIONS.push("Server blocked the wall clip (only works in creative)", false);
+            InkyClient.NOTIFICATIONS.push(useWindCharges.get()
+                ? "Server blocked the wall clip" : "Server blocked the wall clip (turn on Use Wind Charges)", false);
         } else {
             InkyClient.NOTIFICATIONS.push("Server blocked the clip", false);
         }

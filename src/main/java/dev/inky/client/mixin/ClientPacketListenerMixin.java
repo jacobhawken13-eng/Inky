@@ -60,6 +60,10 @@ public class ClientPacketListenerMixin {
         Minecraft mc = Minecraft.getInstance();
         Vec3 before = inky$motionBeforeExplosion;
         inky$motionBeforeExplosion = null;
+        // Phase: a wind charge it fired has landed; the server's post-blast window is open.
+        if (before != null && packet.playerKnockback().isPresent() && Phase.INSTANCE != null) {
+            Phase.INSTANCE.onExplosionKnockback();
+        }
         Velocity v = Velocity.INSTANCE;
         if (before == null || v == null || mc.player == null) return;
         Vec3 kept = v.onExplosion(before, mc.player.getDeltaMovement());

@@ -68,6 +68,31 @@ public final class ServerPhaseTest {
                 log(mc, "40 ticks later: moved " + fmt(mc.player.getY() - before) + " (expected 0.00: the server rejects it)");
             }
             case 370 -> {
+                centre(mc);
+                int x = base.getX(), y = base.getY(), z = base.getZ();
+                command(mc, String.format("fill %d %d %d %d %d %d stone", x + 1, y, z - 1, x + 1, y + 1, z + 1));
+                command(mc, "clear");
+                phase.wallClip.setValue(true);
+                phase.useWindCharges.setValue(false);
+                mc.player.setYRot(-90f); // face +X, toward the wall
+            }
+            case 400 -> {
+                before = mc.player.getX();
+                log(mc, "wall clip WITHOUT a wind charge: returned " + phase.wallClipNow());
+            }
+            case 440 -> {
+                log(mc, "40 ticks later: moved " + fmt(mc.player.getX() - before) + " sideways (expected 0.00: rejected in survival)");
+                centre(mc);
+                command(mc, "give @s minecraft:wind_charge 16");
+                phase.useWindCharges.setValue(true);
+                mc.player.setYRot(-90f);
+            }
+            case 470 -> {
+                before = mc.player.getX();
+                log(mc, "wall clip WITH a wind charge: fired " + phase.wallClipNow());
+            }
+            case 530 -> log(mc, "60 ticks later: moved " + fmt(mc.player.getX() - before) + " sideways (expected +2.00: kept)");
+            case 550 -> {
                 log(mc, "done");
                 mc.stop();
             }
