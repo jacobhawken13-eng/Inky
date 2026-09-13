@@ -69,6 +69,7 @@ public class InkyClient implements ClientModInitializer {
             dev.inky.client.core.PhaseSelfTest.tick(client);
             dev.inky.client.core.FlySelfTest.tick(client);
             dev.inky.client.core.VelocitySelfTest.tick(client);
+            dev.inky.client.core.ServerPhaseTest.tick(client);
             CONFIG.flushIfDirty();
             dev.inky.client.core.DebugCapture.tick(client);
         });

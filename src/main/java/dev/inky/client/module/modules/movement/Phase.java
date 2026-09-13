@@ -221,8 +221,11 @@ public class Phase extends Module {
         return false;
     }
 
+    /** Test-only: skip the extra packets, to show a long clip is rejected without them. */
+    public static boolean testNoFillers;
+
     private void teleport(LocalPlayer p, double x, double y, double z, boolean wall) {
-        if (onServer()) {
+        if (onServer() && !testNoFillers) {
             // Each movement packet the server receives in a tick adds 10 blocks to what it lets you
             // move that tick. Packets at your own position change nothing but raise that allowance.
             for (int i = 0; i < FILLER_PACKETS; i++) {
