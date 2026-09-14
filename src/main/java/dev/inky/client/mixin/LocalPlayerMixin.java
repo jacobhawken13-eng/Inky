@@ -18,8 +18,14 @@ public class LocalPlayerMixin {
 
     @Inject(method = "itemUseSpeedMultiplier", at = @At("RETURN"), cancellable = true)
     private void inky$noSlow(CallbackInfoReturnable<Float> cir) {
-        if (NoSlow.INSTANCE != null && NoSlow.INSTANCE.isEnabled()) {
+        if (NoSlow.INSTANCE != null && NoSlow.INSTANCE.noItemSlow()) {
             cir.setReturnValue(1.0F);
         }
+    }
+
+    /** NoSlow Sneaking: sneaking no longer scales down movement input. */
+    @Inject(method = "isMovingSlowly", at = @At("RETURN"), cancellable = true)
+    private void inky$noSneakSlow(CallbackInfoReturnable<Boolean> cir) {
+        if (NoSlow.INSTANCE != null && NoSlow.INSTANCE.noSneakSlow()) cir.setReturnValue(false);
     }
 }

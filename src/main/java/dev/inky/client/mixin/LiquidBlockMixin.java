@@ -32,7 +32,7 @@ public class LiquidBlockMixin {
         if (entityContext.getEntity() != player) return;
 
         Jesus jesus = Jesus.INSTANCE;
-        if (jesus == null || !jesus.isEnabled()) return;
+        if (jesus == null || !jesus.solidFor(state)) return;
         if (player.isShiftKeyDown()) return;
         if (player.getY() < pos.getY() + 0.9) return;
 

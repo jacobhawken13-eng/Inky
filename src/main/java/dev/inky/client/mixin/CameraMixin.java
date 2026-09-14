@@ -25,8 +25,11 @@ public abstract class CameraMixin {
      */
     @Inject(method = "calculateFov", at = @At("RETURN"), cancellable = true)
     private void inky$zoom(float partialTicks, CallbackInfoReturnable<Float> cir) {
-        if (Zoom.INSTANCE != null && Zoom.INSTANCE.isEnabled()) {
-            cir.setReturnValue(cir.getReturnValueF() / Zoom.INSTANCE.getDivisor());
+        // currentFactor eases toward the target every frame, including back out after Zoom turns off.
+        Zoom zoom = Zoom.INSTANCE;
+        if (zoom != null) {
+            float factor = zoom.currentFactor();
+            if (factor > 1.001F) cir.setReturnValue(cir.getReturnValueF() / factor);
         }
     }
 

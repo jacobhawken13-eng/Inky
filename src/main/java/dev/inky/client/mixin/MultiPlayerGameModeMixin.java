@@ -30,21 +30,6 @@ public class MultiPlayerGameModeMixin {
         InkyClient.EVENT_BUS.post(new AttackEntityEvent(entity));
     }
 
-    @Redirect(
-        method = "continueDestroyBlock",
-        at = @At(
-            value = "INVOKE",
-            target = "Lnet/minecraft/world/level/block/state/BlockState;getDestroyProgress(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)F"
-        )
-    )
-    private float inky$fastBreak(BlockState state, Player player, BlockGetter level, BlockPos pos) {
-        float real = state.getDestroyProgress(player, level, pos);
-        if (FastBreak.INSTANCE != null && FastBreak.INSTANCE.isEnabled()) {
-            return real * FastBreak.INSTANCE.getMultiplier();
-        }
-        return real;
-    }
-
     @Inject(method = "startDestroyBlock", at = @At("HEAD"))
     private void inky$onStartDestroy(BlockPos pos, Direction direction, CallbackInfoReturnable<Boolean> cir) {
         InkyClient.EVENT_BUS.post(new BlockBreakEvent(pos, direction));

@@ -30,7 +30,13 @@
     "FlyMixin",
     "VelocityPushMixin",
     "VelocityFluidMixin",
-    "VelocityBlockPushMixin"
+    "VelocityBlockPushMixin",
+    "ClientInputAccessor",
+    "FreecamInputMixin",
+    "NoSlowEntityMixin",
+    "ZoomMouseMixin",
+    "ZoomTurnMixin",
+    "FastBreakMixin"
   ],
   "injectors": {
     "defaultRequire": 1
