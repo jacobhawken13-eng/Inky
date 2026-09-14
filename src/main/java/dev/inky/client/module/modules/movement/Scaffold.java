@@ -32,6 +32,8 @@ import java.util.List;
  */
 public class Scaffold extends Module {
 
+    public static Scaffold INSTANCE;
+
     public final BooleanSetting tower  = register(new BooleanSetting("Tower", "Place while ascending", true));
     public final BooleanSetting fastTower = register(new BooleanSetting("Fast Tower",
         "Jump again as soon as the block under you is placed, while holding jump and standing still", false));
@@ -45,11 +47,28 @@ public class Scaffold extends Module {
     public final BooleanSetting rotate = register(new BooleanSetting("Rotate", "Silently look at the placement", true));
     public final BooleanSetting swapBack = register(new BooleanSetting("Swap Back", "Return to your slot after placing", true));
     public final BooleanSetting noSprint = register(new BooleanSetting("No Sprint", "Stop sprinting so you do not overrun", true));
+    public final BooleanSetting keepY = register(new BooleanSetting("Keep Y",
+        "Keep placing at the height you started, so you can jump while bridging", false));
+    public final BooleanSetting safeWalk = register(new BooleanSetting("Safe Walk",
+        "Do not walk off the edge while Scaffold is on, even with no blocks left", true));
 
     public Scaffold() {
         super("Scaffold", "Automatically places blocks beneath your feet", Category.MOVEMENT);
+        INSTANCE = this;
         ahead.visibleWhen(bridge::get);
         fastTower.visibleWhen(tower::get);
+    }
+
+    private int startY;
+
+    @Override
+    protected void onEnable() {
+        if (mc.player != null) startY = mc.player.getBlockY();
+    }
+
+    /** Safe Walk: hold at edges like SafeWalk while Scaffold is on. */
+    public boolean holdAtEdge() {
+        return isEnabled() && safeWalk.get();
     }
 
     public void onEvent(TickEvent event) {
@@ -67,7 +86,7 @@ public class Scaffold extends Module {
 
         int placed = 0;
         boolean placedBelow = false;
-        BlockPos below = mc.player.blockPosition().below();
+        BlockPos below = floorBelow();
         for (BlockPos target : targets) {
             if (placed >= blocksPerTick.asInt()) break;
             Direction side = BlockUtil.findPlaceSide(target);
@@ -94,12 +113,23 @@ public class Scaffold extends Module {
         }
     }
 
+    /** The block under you, or at the starting height with Keep Y (unless you are towering straight up). */
+    private BlockPos floorBelow() {
+        var keys = mc.player.input.keyPresses;
+        boolean towering = keys.jump() && !(keys.forward() || keys.backward() || keys.left() || keys.right());
+        if (!keepY.get() || towering || mc.player.getBlockY() < startY) {
+            startY = mc.player.getBlockY();
+            return mc.player.blockPosition().below();
+        }
+        return new BlockPos(mc.player.getBlockX(), startY - 1, mc.player.getBlockZ());
+    }
+
     /** Blocks to fill this tick: under the feet, then up to Ahead Distance along the direction of travel. */
     private List<BlockPos> findTargets() {
         List<BlockPos> out = new ArrayList<>();
-        if (!tower.get() && mc.player.getDeltaMovement().y > 0.1) return out;
+        if (!tower.get() && !keepY.get() && mc.player.getDeltaMovement().y > 0.1) return out;
 
-        BlockPos below = mc.player.blockPosition().below();
+        BlockPos below = floorBelow();
         if (BlockUtil.isAir(below)) out.add(below);
 
         if (bridge.get()) {

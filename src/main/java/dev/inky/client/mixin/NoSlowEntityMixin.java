@@ -11,12 +11,23 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** NoSlow: block speed factors (soul sand, honey) and getting stuck in blocks (cobwebs and the like). */
+/**
+ * NoSlow: block speed and jump factors (soul sand, honey) and getting stuck in blocks (cobwebs,
+ * sweet berry bushes, powder snow).
+ */
 @Mixin(Entity.class)
 public class NoSlowEntityMixin {
 
     @Inject(method = "getBlockSpeedFactor", at = @At("RETURN"), cancellable = true)
     private void inky$noBlockSlow(CallbackInfoReturnable<Float> cir) {
+        NoSlow noSlow = NoSlow.INSTANCE;
+        if (noSlow != null && noSlow.noBlockSlow() && (Object) this == Minecraft.getInstance().player) {
+            cir.setReturnValue(Math.max(1.0F, cir.getReturnValueF()));
+        }
+    }
+
+    @Inject(method = "getBlockJumpFactor", at = @At("RETURN"), cancellable = true)
+    private void inky$noJumpSlow(CallbackInfoReturnable<Float> cir) {
         NoSlow noSlow = NoSlow.INSTANCE;
         if (noSlow != null && noSlow.noBlockSlow() && (Object) this == Minecraft.getInstance().player) {
             cir.setReturnValue(Math.max(1.0F, cir.getReturnValueF()));

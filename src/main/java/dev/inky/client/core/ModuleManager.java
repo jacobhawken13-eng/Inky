@@ -92,6 +92,9 @@ public class ModuleManager {
         register(new SafeWalk());
         register(new Scaffold());
         register(new Speed());
+        register(new AutoWalk());
+        register(new Parkour());
+        register(new AntiVoid());
         register(new Spider());
         register(new Sprint());
         register(new Step());

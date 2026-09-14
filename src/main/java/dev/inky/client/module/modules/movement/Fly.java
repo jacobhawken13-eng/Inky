@@ -49,6 +49,8 @@ public class Fly extends Module {
         "Rising speed while Jump is held, in blocks per second", 10f, 2f, 40f));
     public final BooleanSetting antiKick = register(new BooleanSetting("Anti Kick",
         "Tiny dip every 2 seconds so the server does not kick you for floating", true));
+    public final NumberSetting<Integer> antiKickInterval = register(new NumberSetting<>("Anti Kick Interval",
+        "Ticks between dips; the server kicks after 80 ticks of floating", 40, 10, 75));
     public final BooleanSetting noFall = register(new BooleanSetting("No Fall",
         "Tell the server you are on the ground while flying, so landing does not hurt", true));
     public final BooleanSetting stopOnDisable = register(new BooleanSetting("Stop On Disable",
@@ -56,7 +58,6 @@ public class Fly extends Module {
     public final BooleanSetting landToDisable = register(new BooleanSetting("Land To Disable",
         "Turn Fly off when you touch the ground", false));
 
-    private static final int KICK_INTERVAL = 40;   // the server kicks after about 80 floating ticks
     private static final double KICK_DIP = 0.05;   // just over the server's 1/32 block descent threshold
     private static final double MAX_STEP = 9.0;    // blocks per tick; the server rejects 10+
 
@@ -77,6 +78,7 @@ public class Fly extends Module {
         thrust.visibleWhen(() -> mode.getValue() == Mode.JETPACK);
         verticalSpeed.visibleWhen(() -> mode.getValue() != Mode.JETPACK);
         antiKick.visibleWhen(() -> mode.getValue() == Mode.VANILLA || mode.getValue() == Mode.MOTION);
+        antiKickInterval.visibleWhen(() -> antiKick.get() && (mode.getValue() == Mode.VANILLA || mode.getValue() == Mode.MOTION));
     }
 
     @Override
@@ -198,7 +200,7 @@ public class Fly extends Module {
             if (restoreDip) {
                 out = out.add(0, KICK_DIP, 0);
                 restoreDip = false;
-            } else if (++kickTicks >= KICK_INTERVAL && out.y > -KICK_DIP) {
+            } else if (++kickTicks >= antiKickInterval.asInt() && out.y > -KICK_DIP) {
                 // One tick of real descent resets the server's floating counter. Give the height
                 // back next tick unless you are deliberately sinking (smoothing leaves a hover a
                 // hair below zero, which must still count as hovering).

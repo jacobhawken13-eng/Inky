@@ -16,9 +16,14 @@ import net.minecraft.world.phys.Vec3;
  * Faster ground and air movement.
  *
  * <p>Movement is applied in {@code Entity.move} through the movement mixin, the moment the player
- * actually moves. The previous version set velocity at the end of the client tick, where the next
- * tick's input, friction and gravity rewrote it before anything moved, and it requested jumps that
- * the next input update cleared, so BunnyHop never jumped.
+ * actually moves, after the game has added input, friction and gravity.
+ *
+ * <p>How vanilla walking works, for reference: each tick your input adds
+ * {@code speed * 0.216 / friction^3} on the ground (0.1 walking, 0.13 sprinting, on ordinary blocks
+ * with friction 0.6) or 0.02 in the air (0.026 sprinting), then horizontal speed is multiplied by
+ * {@code friction * 0.91}. That settles at about 4.3 blocks per second walking and 5.6 sprinting,
+ * and a sprint jump adds a 0.2 push forward. Strafe replaces that with a set speed in the direction
+ * you press, BunnyHop also jumps as soon as you land, and Boost multiplies the vanilla result.
  */
 public class Speed extends Module {
 
@@ -32,10 +37,16 @@ public class Speed extends Module {
         "Speed in blocks per second (normal sprinting is about 5.6)", 9f, 4f, 40f));
     public final NumberSetting<Float> boost = register(new NumberSetting<>("Boost",
         "Multiplier on normal ground movement", 1.5f, 1.05f, 3f));
+    public final NumberSetting<Float> hopStrength = register(new NumberSetting<>("Hop Strength",
+        "Upward speed of each hop; 0.42 is a normal jump, lower hops stay closer to the ground", 0.42f, 0.2f, 0.6f));
+    public final BooleanSetting onlyOnGround = register(new BooleanSetting("Only On Ground",
+        "Only speed you up while on the ground", false));
     public final BooleanSetting sprintOnly = register(new BooleanSetting("Sprint Only",
         "Only while sprinting", false));
     public final BooleanSetting keepMomentum = register(new BooleanSetting("Keep Momentum",
         "In the air, turning does not cost you speed", true));
+    public final BooleanSetting pauseSneaking = register(new BooleanSetting("Pause While Sneaking",
+        "Walk normally while sneaking", true));
     public final BooleanSetting pauseInSlowBlocks = register(new BooleanSetting("Pause In Water And Webs",
         "Move normally in water, lava, cobwebs, powder snow, berry bushes and on ladders", true));
 
@@ -44,6 +55,8 @@ public class Speed extends Module {
         INSTANCE = this;
         moveSpeed.visibleWhen(() -> mode.getValue() != Mode.BOOST);
         boost.visibleWhen(() -> mode.getValue() == Mode.BOOST);
+        hopStrength.visibleWhen(() -> mode.getValue() == Mode.BUNNYHOP);
+        onlyOnGround.visibleWhen(() -> mode.getValue() == Mode.STRAFE);
         keepMomentum.visibleWhen(() -> mode.getValue() != Mode.BOOST);
     }
 
@@ -63,6 +76,7 @@ public class Speed extends Module {
         LocalPlayer p = mc.player;
         if (!isEnabled() || p == null || p.isPassenger() || p.isFallFlying() || p.getAbilities().flying) return null;
         if (sprintOnly.get() && !p.isSprinting()) return null;
+        if (pauseSneaking.get() && p.isShiftKeyDown()) return null;
         if (pauseInSlowBlocks.get() && inSlowBlock(p)) return null;
 
         var keys = p.input.keyPresses;
@@ -76,6 +90,7 @@ public class Speed extends Module {
             double m = boost.asDouble();
             return new Vec3(delta.x * m, delta.y, delta.z * m);
         }
+        if (mode.getValue() == Mode.STRAFE && onlyOnGround.get() && !p.onGround()) return null;
 
         double len = Math.sqrt(forward * forward + strafe * strafe);
         forward /= len;
@@ -90,7 +105,7 @@ public class Speed extends Module {
         double y = delta.y;
         if (mode.getValue() == Mode.BUNNYHOP && p.onGround() && !keys.jump()) {
             p.jumpFromGround();
-            y = p.getDeltaMovement().y;
+            y = hopStrength.asDouble() + p.getJumpBoostPower();
         }
         Vec3 out = new Vec3(dx * magnitude, y, dz * magnitude);
         p.setDeltaMovement(out);

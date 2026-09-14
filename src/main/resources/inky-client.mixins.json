@@ -36,7 +36,14 @@
     "NoSlowEntityMixin",
     "ZoomMouseMixin",
     "ZoomTurnMixin",
-    "FastBreakMixin"
+    "FastBreakMixin",
+    "EntityFlyJumpMixin",
+    "KeyMappingAccessor",
+    "NoSlowSlimeMixin",
+    "PowderSnowMixin",
+    "MovementInputMixin",
+    "SprintMixin",
+    "PlayerMovementMixin"
   ],
   "injectors": {
     "defaultRequire": 1

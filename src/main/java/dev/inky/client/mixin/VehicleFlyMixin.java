@@ -21,8 +21,8 @@ public class VehicleFlyMixin {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.player.getVehicle() != (Object) this) return delta;
         Entity self = (Entity) (Object) this;
-        Vec3 out = BoatFly.INSTANCE != null ? BoatFly.INSTANCE.modify(self) : null;
-        if (out == null && EntityFly.INSTANCE != null) out = EntityFly.INSTANCE.modify(self);
+        Vec3 out = BoatFly.INSTANCE != null ? BoatFly.INSTANCE.modify(self, delta) : null;
+        if (out == null && EntityFly.INSTANCE != null) out = EntityFly.INSTANCE.modify(self, delta);
         return out != null ? out : delta;
     }
 }

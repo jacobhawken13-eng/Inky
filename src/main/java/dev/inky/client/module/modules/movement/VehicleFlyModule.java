@@ -31,10 +31,10 @@ import net.minecraft.world.phys.Vec3;
  */
 public abstract class VehicleFlyModule extends Module {
 
-    public enum Mode { FLY, GLIDE }
+    public enum Mode { FLY, GLIDE, SPEED }
 
     public final EnumSetting<Mode> mode = register(new EnumSetting<>("Mode",
-        "Fly holds your height; Glide sinks slowly and never needs anti-kick", Mode.FLY));
+        "Fly holds your height; Glide sinks slowly and never needs anti-kick; Speed keeps gravity and only makes you faster", Mode.FLY));
     public final NumberSetting<Float> speed = register(new NumberSetting<>("Speed",
         "Horizontal speed in blocks per second", 30f, 2f, 150f));
     public final NumberSetting<Float> verticalSpeed = register(new NumberSetting<>("Vertical Speed",
@@ -63,6 +63,7 @@ public abstract class VehicleFlyModule extends Module {
         super(name, description, Category.MOVEMENT);
         glideFall.visibleWhen(() -> mode.getValue() == Mode.GLIDE);
         antiKick.visibleWhen(() -> mode.getValue() == Mode.FLY);
+        verticalSpeed.visibleWhen(() -> mode.getValue() != Mode.SPEED);
     }
 
     /** Whether this module flies the given vehicle. */
@@ -88,7 +89,7 @@ public abstract class VehicleFlyModule extends Module {
      * The movement to use instead of the vehicle's own for this tick, or null to leave it alone.
      * Called from {@code Entity.move} for the entity the local player is riding.
      */
-    public Vec3 modify(Entity vehicle) {
+    public Vec3 modify(Entity vehicle, Vec3 delta) {
         LocalPlayer p = mc.player;
         if (!isEnabled() || p == null || p.getVehicle() != vehicle || vehicle.getControllingPassenger() != p
                 || !handles(vehicle)) {
@@ -111,6 +112,13 @@ public abstract class VehicleFlyModule extends Module {
         double yaw = Math.toRadians(p.getYRot());
         double tx = (-Math.sin(yaw) * forward + Math.cos(yaw) * strafe) * h;
         double tz = ( Math.cos(yaw) * forward + Math.sin(yaw) * strafe) * h;
+
+        if (mode.getValue() == Mode.SPEED) {
+            // Horizontal control only; gravity, water and the ground still decide the height.
+            double ease = 1.0 - smoothing.asDouble();
+            velocity = new Vec3(velocity.x + (tx - velocity.x) * ease, delta.y, velocity.z + (tz - velocity.z) * ease);
+            return new Vec3(velocity.x, delta.y, velocity.z);
+        }
 
         // Vertical: Jump rises, the Sprint key descends (Sneak would dismount).
         double v = verticalSpeed.asDouble() / 20.0;

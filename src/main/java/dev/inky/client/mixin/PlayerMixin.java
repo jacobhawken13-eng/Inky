@@ -53,6 +53,11 @@ public class PlayerMixin {
     @Inject(method = "isStayingOnGroundSurface", at = @At("RETURN"), cancellable = true)
     private void inky$safeWalk(CallbackInfoReturnable<Boolean> cir) {
         if (!inky$isLocalPlayer()) return;
-        if (SafeWalk.INSTANCE != null && SafeWalk.INSTANCE.isEnabled()) cir.setReturnValue(true);
+        var self = (net.minecraft.client.player.LocalPlayer) (Object) this;
+        if ((SafeWalk.INSTANCE != null && SafeWalk.INSTANCE.holdAtEdge(self))
+                || (dev.inky.client.module.modules.movement.Scaffold.INSTANCE != null
+                    && dev.inky.client.module.modules.movement.Scaffold.INSTANCE.holdAtEdge())) {
+            cir.setReturnValue(true);
+        }
     }
 }
