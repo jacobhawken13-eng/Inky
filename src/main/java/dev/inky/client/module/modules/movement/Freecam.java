@@ -32,10 +32,17 @@ public class Freecam extends Module {
         "Keep the camera behind the player you were looking at when Freecam turned on (or the nearest one)", false));
     public final NumberSetting<Float> followDistance = register(new NumberSetting<>("Follow Distance",
         "Blocks behind the followed player", 4f, 1f, 12f));
+    public final BooleanSetting scrollSpeed = register(new BooleanSetting("Scroll For Speed",
+        "Scroll the mouse wheel to change camera speed", true));
+    public final BooleanSetting toggleOnDamage = register(new BooleanSetting("Toggle On Damage",
+        "Turn Freecam off when your player takes damage", true));
+    public final BooleanSetting toggleOnDeath = register(new BooleanSetting("Toggle On Death",
+        "Turn Freecam off when you die", true));
 
     private Vec3 cameraPos, prevCameraPos;
     private float camYaw, camPitch;
     private Entity followed;
+    private float lastHealth;
 
     public Freecam() {
         super("Freecam", "Detaches your camera so you can look around", Category.MOVEMENT);
@@ -51,6 +58,7 @@ public class Freecam extends Module {
         camYaw        = mc.player.getYRot();
         camPitch      = mc.player.getXRot();
         followed      = null;
+        lastHealth    = mc.player.getHealth();
         if (followPlayer.get()) followed = pickFollowTarget();
     }
 
@@ -88,6 +96,12 @@ public class Freecam extends Module {
 
     public void onEvent(TickEvent event) {
         if (mc.player == null || cameraPos == null) return;
+        float health = mc.player.getHealth();
+        if ((toggleOnDeath.get() && mc.player.isDeadOrDying()) || (toggleOnDamage.get() && health < lastHealth)) {
+            disable();
+            return;
+        }
+        lastHealth = health;
         prevCameraPos = cameraPos;
 
         if (followPlayer.get() && followed != null && followed.isAlive() && !followed.isRemoved()) {
@@ -107,6 +121,16 @@ public class Freecam extends Module {
         double yaw = Math.toRadians(camYaw);
         Vec3 right = new Vec3(Math.cos(yaw), 0, Math.sin(yaw));
         cameraPos = cameraPos.add(look.scale(forward * s)).add(right.scale(strafe * s)).add(0, vertical * s, 0);
+    }
+
+    /** True while the scroll wheel should change camera speed instead of the hotbar slot. */
+    public boolean capturesScroll() {
+        return isEnabled() && scrollSpeed.get() && mc.gui.screen() == null;
+    }
+
+    public void onScroll(double amount) {
+        if (amount == 0) return;
+        speed.setValueRaw(Math.max(0.1, Math.min(5.0, speed.asDouble() * (amount > 0 ? 1.2 : 1 / 1.2))));
     }
 
     public Vec3 getInterpolatedPos(float tickDelta) {

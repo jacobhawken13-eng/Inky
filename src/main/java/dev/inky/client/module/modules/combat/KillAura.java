@@ -9,14 +9,19 @@ import dev.inky.client.core.setting.NumberSetting;
 import dev.inky.client.event.events.TickEvent;
 import dev.inky.client.module.Category;
 import dev.inky.client.module.Module;
+import dev.inky.client.module.modules.player.AutoEat;
 import dev.inky.client.util.CombatUtil;
 import dev.inky.client.util.InventoryUtil;
 import dev.inky.client.util.PlayerUtil;
 import dev.inky.client.util.RotationUtil;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -27,7 +32,9 @@ import java.util.Random;
  * Attacks nearby entities automatically.
  *
  * <p>Separate through-walls range, selectable priority, randomised rate, silent or client
- * rotation, and optional weapon switching with swap-back.
+ * rotation, and optional weapon switching with swap-back. Like Meteor's KillAura it can require a
+ * weapon in hand or the attack key held, pauses while you eat or use an item, and can skip named,
+ * tamed and baby mobs.
  */
 public class KillAura extends Module {
 
@@ -39,12 +46,18 @@ public class KillAura extends Module {
     public final BooleanSetting         players    = register(new BooleanSetting("Players", "Target players", true));
     public final BooleanSetting         mobs       = register(new BooleanSetting("Mobs", "Target hostile and neutral mobs", true));
     public final BooleanSetting         animals    = register(new BooleanSetting("Animals", "Target passive animals", false));
+    public final BooleanSetting         ignoreNamed = register(new BooleanSetting("Ignore Named", "Skip mobs with a name tag", false));
+    public final BooleanSetting         ignoreTamed = register(new BooleanSetting("Ignore Tamed", "Skip pets that belong to someone", true));
+    public final BooleanSetting         ignoreBabies = register(new BooleanSetting("Ignore Babies", "Skip baby mobs and animals", false));
     public final EnumSetting<Priority>  priority   = register(new EnumSetting<>("Priority", "Target selection", Priority.CLOSEST_ANGLE));
     public final NumberSetting<Integer> maxTargets = register(new NumberSetting<>("Max Targets", "Entities hit per cycle", 1, 1, 8));
     public final NumberSetting<Float>   minCps     = register(new NumberSetting<>("Min CPS", "Minimum attacks per second", 8f, 1f, 20f));
     public final NumberSetting<Float>   maxCps     = register(new NumberSetting<>("Max CPS", "Maximum attacks per second", 12f, 1f, 20f));
     public final BooleanSetting         syncCooldown = register(new BooleanSetting("Sync Cooldown", "Wait for the vanilla cooldown", true));
     public final EnumSetting<Rotate>    rotate     = register(new EnumSetting<>("Rotate", "Rotation mode", Rotate.SILENT));
+    public final BooleanSetting         weaponOnly = register(new BooleanSetting("Weapon Only", "Only attack while holding a sword, axe, spear, mace or trident", false));
+    public final BooleanSetting         onlyOnClick = register(new BooleanSetting("Only On Click", "Only attack while the attack key is held", false));
+    public final BooleanSetting         pauseOnUse = register(new BooleanSetting("Pause On Use", "Do not attack while eating, drinking, blocking or drawing a bow", true));
     public final BooleanSetting         autoSwitch = register(new BooleanSetting("Auto Switch", "Swap to the strongest weapon", false));
     public final BooleanSetting         swapBack   = register(new BooleanSetting("Swap Back", "Return to the previous slot", true));
 
@@ -54,6 +67,7 @@ public class KillAura extends Module {
 
     public KillAura() {
         super("KillAura", "Attacks entities in range automatically", Category.COMBAT);
+        swapBack.visibleWhen(autoSwitch::get);
     }
 
     /** A candidate plus its precomputed sort key. */
@@ -62,6 +76,9 @@ public class KillAura extends Module {
     public void onEvent(TickEvent event) {
         if (mc.player == null || mc.level == null || mc.gameMode == null) return;
         if (mc.gui.screen() != null) return;
+        if (onlyOnClick.get() && !mc.options.keyAttack.isDown()) return;
+        if (pauseOnUse.get() && (mc.player.isUsingItem() || AutoEat.isEating())) return;
+        if (weaponOnly.get() && !autoSwitch.get() && !isWeapon(mc.player.getMainHandItem())) return;
 
         if (syncCooldown.get() && mc.player.getAttackStrengthScale(0f) < 1.0f) return;
         long now = System.currentTimeMillis();
@@ -81,6 +98,20 @@ public class KillAura extends Module {
         if (candidates.isEmpty()) return;
         candidates.sort(Comparator.comparingDouble(Candidate::key));
 
+        int prevSlot = mc.player.getInventory().getSelectedSlot();
+        boolean switched = false;
+        if (autoSwitch.get()) {
+            int weapon = InventoryUtil.findBestWeapon();
+            if (weapon != -1 && weapon != prevSlot) {
+                InventoryUtil.switchToSlot(weapon);
+                switched = true;
+            }
+        }
+        if (weaponOnly.get() && !isWeapon(mc.player.getMainHandItem())) {
+            if (switched) InventoryUtil.switchToSlot(prevSlot);
+            return;
+        }
+
         LivingEntity primary = candidates.get(0).entity();
         TargetTracker.set(primary);
 
@@ -92,16 +123,6 @@ public class KillAura extends Module {
                 mc.player.setXRot(Mth.clamp(rots[1], -90f, 90f));
             }
             case NONE -> { }
-        }
-
-        int prevSlot = mc.player.getInventory().getSelectedSlot();
-        boolean switched = false;
-        if (autoSwitch.get()) {
-            int weapon = InventoryUtil.findBestWeapon();
-            if (weapon != -1 && weapon != prevSlot) {
-                InventoryUtil.switchToSlot(weapon);
-                switched = true;
-            }
         }
 
         int hits = 0;
@@ -116,6 +137,11 @@ public class KillAura extends Module {
 
         lastAttack = now;
         nextDelayMs = rollDelay();
+    }
+
+    private static boolean isWeapon(ItemStack stack) {
+        return stack.is(ItemTags.SWORDS) || stack.is(ItemTags.AXES) || stack.is(ItemTags.SPEARS)
+            || stack.is(Items.MACE) || stack.is(Items.TRIDENT);
     }
 
     private double sortKey(LivingEntity t) {
@@ -140,6 +166,12 @@ public class KillAura extends Module {
         if (isPlayer && !players.get()) return false;
         if (isAnimal && !animals.get()) return false;
         if (isMob    && !mobs.get())    return false;
+        if (isPlayer && (((Player) t).isCreative() || t.isSpectator())) return false;
+        if (!isPlayer) {
+            if (ignoreNamed.get() && t.hasCustomName()) return false;
+            if (ignoreTamed.get() && t instanceof OwnableEntity pet && pet.getOwnerReference() != null) return false;
+            if (ignoreBabies.get() && t.isBaby()) return false;
+        }
 
         double dist = mc.player.distanceTo(t);
         // Cheap range test first; the line-of-sight raycast only runs for entities that pass it.

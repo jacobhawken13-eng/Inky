@@ -37,6 +37,7 @@ public class AutoCrystal extends Module {
 
     public void onEvent(TickEvent event) {
         if (mc.player == null || mc.level == null || mc.gameMode == null) return;
+        if (dev.inky.client.module.modules.player.AutoEat.isEating()) return;
         if (tickCounter++ < delay.asInt()) return;
         tickCounter = 0;
 

@@ -60,6 +60,8 @@ public final class HudLayer {
         if (nametags != null) nametags.renderTags(out);
         var waypoints = dev.inky.client.module.modules.render.Waypoints.INSTANCE;
         if (waypoints != null) waypoints.renderLabels(out);
+        var tracers = dev.inky.client.module.modules.render.Tracers.INSTANCE;
+        if (tracers != null) tracers.renderOffscreen(out);
         draw(out);
     }
 
