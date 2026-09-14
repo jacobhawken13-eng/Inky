@@ -8,12 +8,14 @@ import dev.inky.client.event.events.TickEvent;
 import dev.inky.client.module.Category;
 import dev.inky.client.module.Module;
 import dev.inky.client.ui.core.Palette;
+import dev.inky.client.ui.core.Theme;
 
 /**
  * Client theme and HUD layout.
  *
- * <p>Enabling the module applies the custom accent (or the rainbow). The HUD settings apply
- * whether or not the module is enabled, since they describe how the HUD looks, not an effect.
+ * <p>The theme and HUD settings apply whether or not the module is enabled, since they describe
+ * how the client looks, not an effect. Enabling the module turns on the accent overrides: your
+ * own colour (with Custom Accent) or the rainbow.
  */
 public class Interface extends Module {
 
@@ -21,6 +23,10 @@ public class Interface extends Module {
 
     public enum HudSize { SMALL, NORMAL, LARGE }
 
+    public final EnumSetting<Theme> theme = register(new EnumSetting<>("Theme",
+        "Look of the ClickGUI and HUD: Inky glass, Neon glow, Frost glass, Terminal, Aurora gradients or Carbon", Theme.INKY));
+    public final BooleanSetting customAccent = register(new BooleanSetting("Custom Accent",
+        "Use your own accent colour instead of the theme's (while Interface is on)", false));
     public final ColorSetting accent = register(new ColorSetting("Accent", "Client accent colour", Palette.DEFAULT_ACCENT));
     public final BooleanSetting rainbow = register(new BooleanSetting("Rainbow", "Cycle the accent hue", false));
     public final NumberSetting<Float> speed = register(new NumberSetting<>("Rainbow Speed", "Hue cycle speed", 1.0f, 0.1f, 5.0f));
@@ -36,11 +42,13 @@ public class Interface extends Module {
     public Interface() {
         super("Interface", "Client theme, accent colour and HUD layout", Category.MISC);
         INSTANCE = this;
+        accent.visibleWhen(customAccent::get);
         speed.visibleWhen(rainbow::get);
         showFps.visibleWhen(watermark::get);
         showPing.visibleWhen(watermark::get);
         showTime.visibleWhen(watermark::get);
         listInfo.visibleWhen(moduleList::get);
+        applyLook();
     }
 
     /** Screen pixels per HUD drawing unit for the chosen size. */
@@ -52,18 +60,25 @@ public class Interface extends Module {
         };
     }
 
-    @Override protected void onEnable()  { apply(); }
-    @Override protected void onDisable() { Palette.accent = Palette.DEFAULT_ACCENT; }
-    @Override protected void onSettingChanged() { if (isEnabled()) apply(); }
+    @Override protected void onEnable()  { applyLook(); }
+    @Override protected void onDisable() { applyLook(); }
+    @Override protected void onSettingChanged() { applyLook(); }
+
+    @Override
+    public String getInfo() {
+        return theme.getValue().displayName;
+    }
 
     public void onEvent(TickEvent event) {
-        if (rainbow.get()) {
+        if (isEnabled() && rainbow.get()) {
             float hue = ((System.currentTimeMillis() * speed.asFloat() / 12f) % 360f) / 360f;
             Palette.accent = Palette.hsv(hue, 0.72f, 1f);
         }
     }
 
-    private void apply() {
-        if (!rainbow.get()) Palette.accent = accent.argb();
+    /** Loads the theme, then layers the accent override on top. */
+    private void applyLook() {
+        Palette.apply(theme.getValue());
+        if (isEnabled() && customAccent.get() && !rainbow.get()) Palette.accent = accent.argb();
     }
 }

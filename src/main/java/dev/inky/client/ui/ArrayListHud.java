@@ -8,6 +8,7 @@ import dev.inky.client.module.modules.misc.Interface;
 import dev.inky.client.ui.core.Anim;
 import dev.inky.client.ui.core.Draw;
 import dev.inky.client.ui.core.Palette;
+import dev.inky.client.ui.core.Theme;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -20,15 +21,12 @@ import java.util.List;
 /**
  * The watermark bar (top left) and the enabled-module list (top right).
  *
- * <p>Both are glass panels drawn in HUD units. The module list is right-aligned, longest first,
- * with each row carrying a slim bar in its category colour and the module's current mode dimmed
- * after its name. Rows slide and fade in and out with frame-rate independent easing.
+ * <p>Both are panels drawn in HUD units, styled by the active {@link Theme}. The module list is
+ * right-aligned, longest first, and comes in three shapes: separate glass rows with a category
+ * colour bar, a joined strip with an accent bar on the right, or rows with a bar on the left.
+ * Rows slide and fade in and out with frame-rate independent easing.
  */
 public final class ArrayListHud {
-
-    /** Shared glass fill and soft shadow for HUD panels. */
-    public static final int GLASS = 0xB40C0C11;
-    public static final int SHADOW = 0x3C000000;
 
     private static final int MARGIN = 6;
 
@@ -40,16 +38,18 @@ public final class ArrayListHud {
         if (ui == null || ui.moduleList.get()) moduleList(g, font, ui);
     }
 
-    /** A glass panel with a soft shadow. */
+    /** A themed panel: soft shadow, glass fill, and a hairline edge on square themes. */
     public static void panel(GuiGraphicsExtractor g, int x, int y, int w, int h, int r) {
-        Draw.shadow(g, x, y, w, h, r, 6, SHADOW);
-        Draw.round(g, x, y, w, h, r, GLASS);
+        Draw.shadow(g, x, y, w, h, r, 6, Palette.HUD_SHADOW);
+        Draw.round(g, x, y, w, h, r, Palette.GLASS);
+        if (Palette.radiusScale < 0.6f) Draw.border(g, x, y, w, h, Palette.OUTLINE);
     }
 
     // -- Watermark -----------------------------------------------------------------
 
     private static void watermark(GuiGraphicsExtractor g, Font font, Interface ui) {
         Minecraft mc = Minecraft.getInstance();
+        Theme.Spec th = Palette.theme.spec;
 
         List<String[]> stats = new ArrayList<>();
         if (ui == null || ui.showFps.get()) stats.add(new String[] { String.valueOf(mc.getFps()), "fps" });
@@ -59,8 +59,12 @@ public final class ArrayListHud {
         }
         if (ui == null || ui.showTime.get()) stats.add(new String[] { SessionTracker.uptimeString(), "" });
 
+        String brandA = th.prompt ? "inky@client" : "INKY";
+        String brandB = th.prompt ? ":~$" : "CLIENT";
+        int brandGap = th.prompt ? 0 : 4;
+
         int h = 20, padX = 9;
-        int brandW = Draw.width(font, "INKY", Draw.Face.BOLD) + 4 + Draw.width(font, "CLIENT", Draw.Face.BOLD);
+        int brandW = Draw.width(font, brandA, Draw.Face.BOLD) + brandGap + Draw.width(font, brandB, Draw.Face.BOLD);
         int w = padX + 4 + brandW;
         int[] statW = new int[stats.size()];
         for (int i = 0; i < stats.size(); i++) {
@@ -72,18 +76,25 @@ public final class ArrayListHud {
 
         int x = MARGIN, y = MARGIN;
         panel(g, x, y, w, h, 7);
-        Draw.round(g, x + 5, y + 6, 2, h - 12, 1, Palette.accent);
+        if (th.header == Theme.Header.PLAIN) {
+            Draw.round(g, x + 5, y + 6, 2, h - 12, 1, Palette.accent);
+        } else {
+            // Themed bars: a gradient underline, kept clear of the rounded corners.
+            int inset = Math.max(1, Math.round(7 * Palette.radiusScale));
+            Draw.hgradient(g, x + inset, y + h - 2, x + w - inset, y + h - 1, Palette.accent, Palette.accent2);
+            Draw.round(g, x + 5, y + 6, 2, h - 12, 1, Palette.accent);
+        }
 
         int ty = y + (h - 8) / 2;
         int cx = x + padX + 4;
-        Draw.str(g, font, "INKY", cx, ty, Palette.accent, Draw.Face.BOLD);
-        cx += Draw.width(font, "INKY", Draw.Face.BOLD) + 4;
-        Draw.str(g, font, "CLIENT", cx, ty, Palette.TEXT_HI, Draw.Face.BOLD);
-        cx += Draw.width(font, "CLIENT", Draw.Face.BOLD);
+        Draw.str(g, font, brandA, cx, ty, Palette.accent, Draw.Face.BOLD);
+        cx += Draw.width(font, brandA, Draw.Face.BOLD) + brandGap;
+        Draw.str(g, font, brandB, cx, ty, th.prompt ? Palette.TEXT_MID : Palette.TEXT_HI, Draw.Face.BOLD);
+        cx += Draw.width(font, brandB, Draw.Face.BOLD);
 
         for (int i = 0; i < stats.size(); i++) {
             cx += 8;
-            Draw.fill(g, cx, y + 6, cx + 1, y + h - 6, Palette.alpha(0xFFFFFFFF, 0.12f));
+            Draw.fill(g, cx, y + 6, cx + 1, y + h - 6, Palette.OUTLINE);
             cx += 9;
             String[] s = stats.get(i);
             Draw.str(g, font, s[0], cx, ty, Palette.TEXT_HI);
@@ -106,6 +117,7 @@ public final class ArrayListHud {
 
     private static void moduleList(GuiGraphicsExtractor g, Font font, Interface ui) {
         boolean showInfo = ui == null || ui.listInfo.get();
+        Theme.Spec th = Palette.theme.spec;
 
         List<Row> rows = new ArrayList<>();
         for (Module m : InkyClient.MODULE_MANAGER.getModules()) {
@@ -119,22 +131,47 @@ public final class ArrayListHud {
         if (rows.isEmpty()) return;
         rows.sort(Comparator.comparingInt(Row::width).reversed());
 
+        Theme.HudList style = th.hudList;
         int right = HudLayer.width() - MARGIN;
-        int rowH = 16, gap = 2;
+        int rowH = style == Theme.HudList.GLASS ? 16 : 14;
+        int gap = switch (style) { case GLASS -> 2; case STRIP -> 0; case SIDEBAR -> 1; };
         float y = MARGIN;
+        int n = rows.size();
 
-        for (Row row : rows) {
+        for (int i = 0; i < n; i++) {
+            Row row = rows.get(i);
             float e = Anim.easeOutCubic(row.t());
             int w = row.width() + 18;
             int x = right - w + Math.round((1f - e) * (w + MARGIN + 4));
             int iy = Math.round(y);
+            // Gradient themes shade the bars down the list; others use the category or accent colour.
+            float pos = n <= 1 ? 0f : i / (float) (n - 1);
+            int bar = th.gradient ? Palette.blend(Palette.accent, Palette.accent2, pos)
+                    : (style == Theme.HudList.GLASS ? row.module().getCategory().getColor() : Palette.accent);
 
             float outer = Draw.opacity();
             Draw.setOpacity(outer * e);
-            Draw.round(g, x, iy, w, rowH, 5, GLASS);
-            Draw.round(g, x + w - 5, iy + 4, 2, rowH - 8, 1, row.module().getCategory().getColor());
+            int tx;
+            switch (style) {
+                case GLASS -> {
+                    Draw.round(g, x, iy, w, rowH, 5, Palette.GLASS);
+                    Draw.round(g, x + w - 5, iy + 4, 2, rowH - 8, 1, bar);
+                    tx = x + 8;
+                }
+                case STRIP -> {
+                    Draw.fill(g, x, iy, x + w, iy + rowH, Palette.GLASS);
+                    if (th.glow > 0f) Draw.shadow(g, x + w - 2, iy, 2, rowH, 0, 4, Palette.alpha(bar, 0.45f));
+                    Draw.fill(g, x + w - 2, iy, x + w, iy + rowH, bar);
+                    tx = x + 7;
+                }
+                default -> {
+                    Draw.fill(g, x, iy, x + w, iy + rowH, Palette.GLASS);
+                    Draw.fill(g, x, iy, x + 2, iy + rowH, bar);
+                    tx = x + 8;
+                }
+            }
 
-            int tx = x + 8, ty = iy + (rowH - 8) / 2;
+            int ty = iy + (rowH - 8) / 2;
             Draw.str(g, font, row.name(), tx, ty, Palette.TEXT_HI);
             if (row.info() != null) {
                 Draw.str(g, font, row.info(), tx + Draw.width(font, row.name()) + 5, ty + 1, Palette.TEXT_LO, Draw.Face.SM);

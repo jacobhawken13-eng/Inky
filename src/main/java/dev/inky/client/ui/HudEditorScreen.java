@@ -62,8 +62,8 @@ public class HudEditorScreen extends Screen {
         Draw.setUiScale(s);
         try {
             // Centre guides, faint, always visible while editing.
-            Draw.fill(g, vw / 2, 0, vw / 2 + 1, vh, Palette.alpha(0xFFFFFFFF, 0.05f));
-            Draw.fill(g, 0, vh / 2, vw, vh / 2 + 1, Palette.alpha(0xFFFFFFFF, 0.05f));
+            Draw.fill(g, vw / 2, 0, vw / 2 + 1, vh, Palette.LINE);
+            Draw.fill(g, 0, vh / 2, vw, vh / 2 + 1, Palette.LINE);
 
             String title = "HUD EDITOR";
             String hint = "Drag elements to move them  \u00b7  Esc to finish";
@@ -84,7 +84,7 @@ public class HudEditorScreen extends Screen {
                 int x = h.x(), y = h.y(), w = h.boundsW(), ht = h.boundsH();
                 boolean active = dragging == h || (mx >= x - 3 && mx < x + w + 3 && my >= y - 3 && my < y + ht + 3);
                 float t = Anim.on(h, active);
-                Draw.border(g, x - 3, y - 3, w + 6, ht + 6, Palette.blend(Palette.alpha(0xFFFFFFFF, 0.18f), Palette.accent, t));
+                Draw.border(g, x - 3, y - 3, w + 6, ht + 6, Palette.blend(Palette.SCROLL, Palette.accent, t));
                 if (t > 0.01f) {
                     String label = h.getName() + "  " + h.anchor.getValue().name().toLowerCase().replace('_', ' ');
                     int lw = Draw.width(font, label, Draw.Face.SM) + 12;

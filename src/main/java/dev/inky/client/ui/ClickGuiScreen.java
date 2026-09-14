@@ -14,6 +14,7 @@ import dev.inky.client.ui.core.Anim;
 import dev.inky.client.ui.core.Draw;
 import dev.inky.client.ui.core.Icons;
 import dev.inky.client.ui.core.Palette;
+import dev.inky.client.ui.core.Theme;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -258,9 +259,15 @@ public class ClickGuiScreen extends Screen {
             g.pose().scale(grow, grow);
             g.pose().translate(-cx, -cy);
 
-            Draw.shadow(g, winX, winY + 4, WIN_W, WIN_H, Palette.R_LG + 2, 26, 0x9A000000);
-            Draw.round(g, winX - 1, winY - 1, WIN_W + 2, WIN_H + 2, Palette.R_LG + 3, Palette.alpha(0xFFFFFFFF, 0.08f));
-            Draw.round(g, winX, winY, WIN_W, WIN_H, Palette.R_LG + 2, blurred ? 0xD60C0C11 : 0xF20B0B0E);
+            Theme.Spec th = Palette.theme.spec;
+            Draw.shadow(g, winX, winY + 4, WIN_W, WIN_H, Palette.R_LG + 2, 26, Palette.WINDOW_SHADOW);
+            if (th.glow > 0f) {
+                // An accent halo around the window; pulsing themes breathe it slowly.
+                float pulse = th.pulse ? 0.7f + 0.3f * (float) Math.sin(now / 420.0) : 1f;
+                Draw.shadow(g, winX, winY, WIN_W, WIN_H, Palette.R_LG + 2, 18, Palette.alpha(Palette.accent, 0.42f * th.glow * pulse));
+            }
+            Draw.round(g, winX - 1, winY - 1, WIN_W + 2, WIN_H + 2, Palette.R_LG + 3, Palette.OUTLINE);
+            Draw.round(g, winX, winY, WIN_W, WIN_H, Palette.R_LG + 2, blurred ? Palette.WINDOW_BLUR : Palette.WINDOW);
 
             header(g, font, mx, my);
             rail(g, font, mx, my);
@@ -277,10 +284,21 @@ public class ClickGuiScreen extends Screen {
     }
 
     private void header(GuiGraphicsExtractor g, Font font, double mx, double my) {
+        Theme.Spec th = Palette.theme.spec;
+        headerEffect(g, th);
         int ty = winY + (HEADER_H - 10) / 2;
-        Draw.str(g, font, "INKY", winX + PAD + 4, ty, Palette.accent, Draw.Face.BOLD_LG);
-        int bw = Draw.width(font, "INKY ", Draw.Face.BOLD_LG);
-        Draw.str(g, font, "CLIENT", winX + PAD + 4 + bw, ty, Palette.TEXT_HI, Draw.Face.BOLD_LG);
+        if (th.prompt) {
+            int px = winX + PAD + 4;
+            Draw.str(g, font, "inky@client", px, ty, Palette.accent, Draw.Face.BOLD_LG);
+            px += Draw.width(font, "inky@client", Draw.Face.BOLD_LG);
+            Draw.str(g, font, ":~$", px, ty, Palette.TEXT_MID, Draw.Face.BOLD_LG);
+            px += Draw.width(font, ":~$", Draw.Face.BOLD_LG) + 4;
+            if ((System.currentTimeMillis() / 530) % 2 == 0) Draw.fill(g, px, ty + 1, px + 6, ty + 10, Palette.accent);
+        } else {
+            Draw.str(g, font, "INKY", winX + PAD + 4, ty, Palette.accent, Draw.Face.BOLD_LG);
+            int bw = Draw.width(font, "INKY ", Draw.Face.BOLD_LG);
+            Draw.str(g, font, "CLIENT", winX + PAD + 4 + bw, ty, Palette.TEXT_HI, Draw.Face.BOLD_LG);
+        }
 
         int sw = 210, sh = 26;
         searchBox = new Rect(winX + WIN_W - PAD - sw, winY + (HEADER_H - sh) / 2, sw, sh);
@@ -304,7 +322,87 @@ public class ClickGuiScreen extends Screen {
             Draw.strRight(g, font, "Ctrl F", searchBox.x() + sw - 12, searchBox.y() + 10, Palette.TEXT_LO, Draw.Face.SM);
         }
 
-        Draw.fill(g, winX + 1, winY + HEADER_H - 1, winX + WIN_W - 1, winY + HEADER_H, Palette.alpha(0xFFFFFFFF, 0.06f));
+        headerLine(g, th);
+    }
+
+    /** The theme's effect behind the header, kept below the rounded top corners. */
+    private void headerEffect(GuiGraphicsExtractor g, Theme.Spec th) {
+        int x0 = winX + 1, x1 = winX + WIN_W - 1, bot = winY + HEADER_H;
+        int inset = Math.round((Palette.R_LG + 2) * Palette.radiusScale);
+        int top = winY + Math.max(1, inset);
+        long now = System.currentTimeMillis();
+        switch (th.header) {
+            // Washes fade in towards the header line, so their top edge never shows as a band.
+            case GRADIENT -> Draw.gradient(g, x0, top, x1, bot, Palette.alpha(Palette.accent, 0f), Palette.alpha(Palette.accent, 0.16f));
+            case AURORA -> {
+                // Slow bands of colour drifting across the header, fading out downwards.
+                int strips = 40, span = x1 - x0;
+                for (int i = 0; i < strips; i++) {
+                    double phase = now / 1700.0 + i * 0.21;
+                    float t = 0.5f + 0.5f * (float) Math.sin(phase);
+                    float strength = 0.13f + 0.09f * (float) Math.sin(phase * 0.63 + i * 0.35);
+                    int c = Palette.blend(Palette.accent, Palette.accent2, t);
+                    Draw.gradient(g, x0 + span * i / strips, top, x0 + span * (i + 1) / strips, bot,
+                            Palette.alpha(c, 0f), Palette.alpha(c, strength * 1.3f));
+                }
+            }
+            case SCAN -> {
+                for (int yy = top; yy < bot - 2; yy += 3) Draw.fill(g, x0, yy, x1, yy + 1, Palette.alpha(Palette.accent, 0.035f));
+            }
+            case STRIPE -> Draw.hgradient(g, winX + inset, winY, winX + WIN_W - inset, winY + 2, Palette.accent, Palette.accent2);
+            case PLAIN -> { }
+        }
+    }
+
+    /** The line under the header: a hairline, a gradient, or a gradient with a travelling sweep. */
+    private void headerLine(GuiGraphicsExtractor g, Theme.Spec th) {
+        int x0 = winX + 1, x1 = winX + WIN_W - 1, y = winY + HEADER_H - 1;
+        switch (th.header) {
+            case GRADIENT, AURORA -> Draw.hgradient(g, x0, y, x1, y + 1, Palette.alpha(Palette.accent, 0.6f), Palette.alpha(Palette.accent2, 0.6f));
+            case SCAN -> {
+                Draw.hgradient(g, x0, y, x1, y + 1, Palette.alpha(Palette.accent, 0.75f), Palette.alpha(Palette.accent2, 0.75f));
+                float p = (System.currentTimeMillis() % 2600L) / 2600f;
+                int sx = x0 + Math.round((x1 - x0 - 80) * p);
+                Draw.hgradient(g, sx, y - 1, sx + 40, y + 1, Palette.alpha(Palette.accent, 0f), Palette.accent);
+                Draw.hgradient(g, sx + 40, y - 1, sx + 80, y + 1, Palette.accent, Palette.alpha(Palette.accent, 0f));
+            }
+            default -> Draw.fill(g, x0, y, x1, y + 1, Palette.LINE);
+        }
+    }
+
+    /**
+     * Marks the selected row in the theme's style: a tinted bar, an accent fill, a glowing
+     * outline, or a terminal-style bracket.
+     */
+    private void selectionMark(GuiGraphicsExtractor g, Font font, int x, int y, int w, int h, int tint, float vis, boolean rail) {
+        Theme.Spec th = Palette.theme.spec;
+        switch (th.select) {
+            case BAR -> {
+                Draw.round(g, x, y, w, h, Palette.R_MD, Palette.alpha(rail ? Palette.SURFACE_2 : Palette.SURFACE_3, vis));
+                if (rail) Draw.round(g, x, y + 7, 3, h - 14, 1, Palette.alpha(tint, vis));
+            }
+            case FILL -> {
+                Draw.round(g, x, y, w, h, Palette.R_MD, Palette.alpha(Palette.blend(Palette.SURFACE_2, Palette.accent, 0.2f), vis));
+                if (rail) {
+                    Draw.gradientPill(g, x + 6, y + h - 3, w - 12, 2, Palette.alpha(Palette.accent, vis),
+                            Palette.alpha(th.gradient ? Palette.accent2 : Palette.accent, vis * (th.gradient ? 1f : 0.25f)));
+                }
+            }
+            case OUTLINE -> {
+                Draw.shadow(g, x, y, w, h, Palette.R_SM, 6, Palette.alpha(Palette.accent, 0.22f * vis));
+                Draw.round(g, x, y, w, h, Palette.R_MD, Palette.alpha(Palette.SURFACE_2, vis * 0.8f));
+                Draw.border(g, x, y, w, h, Palette.alpha(Palette.accent, 0.8f * vis));
+            }
+            case BRACKET -> {
+                Draw.fill(g, x, y, x + w, y + h, Palette.alpha(Palette.SURFACE_2, vis));
+                Draw.fill(g, x, y, x + 2, y + h, Palette.alpha(Palette.accent, vis));
+                Draw.hgradient(g, x + 2, y + h - 1, x + w, y + h, Palette.alpha(Palette.accent, 0.6f * vis), Palette.alpha(Palette.accent, 0f));
+            }
+        }
+    }
+
+    private String label(String s) {
+        return Palette.theme.spec.uppercase ? s.toUpperCase(Locale.ROOT) : s;
     }
 
     private void rail(GuiGraphicsExtractor g, Font font, double mx, double my) {
@@ -332,7 +430,7 @@ public class ClickGuiScreen extends Screen {
         int bound = 0;
         for (Module m : InkyClient.MODULE_MANAGER.getModules()) if (m.getKey() != GLFW.GLFW_KEY_UNKNOWN) bound++;
         Rect wp = new Rect(winX + 8, waypointRailY(), RAIL_W - 16, RAIL_ROW - 4);
-        Draw.fill(g, winX + PAD, wp.y() - 8, winX + RAIL_W - PAD, wp.y() - 7, Palette.alpha(0xFFFFFFFF, 0.05f));
+        Draw.fill(g, winX + PAD, wp.y() - 8, winX + RAIL_W - PAD, wp.y() - 7, Palette.LINE);
         railRects.add(wp);
         railPages.add(PAGE_WAYPOINTS);
         railRow(g, font, wp, "Waypoints", WaypointManager.INSTANCE.current().size(), Palette.TEXT_MID, Icons.PIN,
@@ -345,7 +443,7 @@ public class ClickGuiScreen extends Screen {
                 query.isEmpty() && page == PAGE_KEYBINDS, kb.has(mx, my), "keybinds");
 
         g.disableScissor();
-        Draw.fill(g, listX(), bodyTop(), listX() + 1, bodyBottom(), Palette.alpha(0xFFFFFFFF, 0.05f));
+        Draw.fill(g, listX(), bodyTop(), listX() + 1, bodyBottom(), Palette.LINE);
     }
 
     /** The selected-category highlight, eased towards the active row so it slides rather than jumps. */
@@ -360,8 +458,7 @@ public class ClickGuiScreen extends Screen {
         if (vis < 0.01f) return;
         int ry = (int) Math.round(railIndicatorY);
         int tint = page >= PAGE_KEYBINDS ? Palette.TEXT_MID : Category.values()[page].getColor();
-        Draw.round(g, winX + 8, ry, RAIL_W - 16, RAIL_ROW - 4, Palette.R_MD, Palette.alpha(Palette.SURFACE_2, vis));
-        Draw.round(g, winX + 8, ry + 7, 3, RAIL_ROW - 18, 1, Palette.alpha(tint, vis));
+        selectionMark(g, this.font, winX + 8, ry, RAIL_W - 16, RAIL_ROW - 4, tint, vis, true);
     }
 
     private void railRow(GuiGraphicsExtractor g, Font font, Rect r, String label, int count, int tint,
@@ -389,7 +486,7 @@ public class ClickGuiScreen extends Screen {
         if (waypointPage()) { waypointList(g, font, mx, my); return; }
 
         int x = listX() + 1, top = bodyTop(), bot = bodyBottom();
-        Draw.str(g, font, pageTitle(), x + PAD, top + 12, Palette.TEXT_HI, Draw.Face.BOLD);
+        Draw.str(g, font, label(pageTitle()), x + PAD, top + 12, Palette.TEXT_HI, Draw.Face.BOLD);
         Draw.strRight(g, font, listModules.size() + (listModules.size() == 1 ? " module" : " modules"),
                 x + LIST_W - PAD - 2, top + 13, Palette.TEXT_LO, Draw.Face.SM);
 
@@ -423,7 +520,7 @@ public class ClickGuiScreen extends Screen {
             Draw.strCentered(g, font, msg, x + LIST_W / 2, listTop + 24, Palette.TEXT_LO);
         }
         scrollbar(g, x + LIST_W - 7, listTop, visible, full, listScroll);
-        Draw.fill(g, inspectX(), bodyTop(), inspectX() + 1, bodyBottom(), Palette.alpha(0xFFFFFFFF, 0.05f));
+        Draw.fill(g, inspectX(), bodyTop(), inspectX() + 1, bodyBottom(), Palette.LINE);
     }
 
     // -- Waypoints page ---------------------------------------------------------------
@@ -468,7 +565,7 @@ public class ClickGuiScreen extends Screen {
             if (inWorld) Draw.strCentered(g, font, "Press N in game to add one", x + LIST_W / 2, listTop + 38, Palette.TEXT_LO);
         }
         scrollbar(g, x + LIST_W - 7, listTop, visible, full, listScroll);
-        Draw.fill(g, inspectX(), bodyTop(), inspectX() + 1, bodyBottom(), Palette.alpha(0xFFFFFFFF, 0.05f));
+        Draw.fill(g, inspectX(), bodyTop(), inspectX() + 1, bodyBottom(), Palette.LINE);
     }
 
     private static Object waypointId(WaypointManager.Waypoint w) {
@@ -614,7 +711,7 @@ public class ClickGuiScreen extends Screen {
         }
         if (vis < 0.01f || Double.isNaN(listIndicatorY)) return;
         int ry = listTop + (int) Math.round(listIndicatorY + listScroll);
-        Draw.round(g, x + 8, ry, LIST_W - 20, LIST_CARD, Palette.R_MD, Palette.alpha(Palette.SURFACE_3, vis));
+        selectionMark(g, this.font, x + 8, ry, LIST_W - 20, LIST_CARD, Palette.accent, vis, false);
     }
 
     private void moduleRow(GuiGraphicsExtractor g, Font font, Module m, Rect r, double mx, double my, boolean inView) {
@@ -720,7 +817,7 @@ public class ClickGuiScreen extends Screen {
     private int section(GuiGraphicsExtractor g, Font font, String title, int x, int y, int w) {
         Draw.str(g, font, title, x, y, Palette.TEXT_LO, Draw.Face.SM);
         int lx = x + Draw.width(font, title, Draw.Face.SM) + 8;
-        Draw.fill(g, lx, y + 3, x + w, y + 4, Palette.alpha(0xFFFFFFFF, 0.05f));
+        Draw.fill(g, lx, y + 3, x + w, y + 4, Palette.LINE);
         return y + 14;
     }
 
@@ -763,12 +860,7 @@ public class ClickGuiScreen extends Screen {
 
             Rect track = new Rect(x, y + 25, w, 4);
             float f = Anim.to(new Key(s, "slider"), (float) ns.fraction(), Anim.FAST * 1.5f);
-            int fill = Math.round(track.w() * f);
-            Draw.pill(g, track.x(), track.y(), track.w(), track.h(), Palette.SURFACE_3);
-            if (fill > 1) Draw.pill(g, track.x(), track.y(), fill, track.h(), Palette.accent);
-            boolean active = dragging != null && dragging.setting() == s;
-            int knob = active ? 12 : 10;
-            Draw.dot(g, track.x() + fill - knob / 2, track.y() + 2 - knob / 2, knob, 0xFFFFFFFF);
+            sliderBar(g, track, f, dragging != null && dragging.setting() == s);
             hits.add(new Hit(s, Kind.SLIDER, new Rect(track.x() - 4, y + 16, track.w() + 8, 20)));
             return y + h + 2;
         }
@@ -858,19 +950,69 @@ public class ClickGuiScreen extends Screen {
         if (h > 0.01f) Draw.round(g, row.x(), row.y(), row.w(), row.h(), Palette.R_MD, Palette.alpha(Palette.SURFACE_2, h * 0.7f));
     }
 
+    /** A slider track filled to {@code f}, in the theme's style: pill, thin line, or segments. */
+    private static void sliderBar(GuiGraphicsExtractor g, Rect track, float f, boolean active) {
+        Theme.Spec th = Palette.theme.spec;
+        int fill = Math.round(track.w() * f);
+        switch (th.slider) {
+            case PILL -> {
+                Draw.pill(g, track.x(), track.y(), track.w(), track.h(), Palette.SURFACE_3);
+                if (fill > 1) Draw.gradientPill(g, track.x(), track.y(), fill, track.h(), Palette.accent, Palette.gradientAt(f));
+                int knob = active ? 12 : 10;
+                Draw.dot(g, track.x() + fill - knob / 2, track.y() + 2 - knob / 2, knob, 0xFFFFFFFF);
+            }
+            case THIN -> {
+                int cy = track.y() + 1;
+                Draw.fill(g, track.x(), cy, track.x() + track.w(), cy + 2, Palette.SURFACE_3);
+                if (fill > 0) Draw.hgradient(g, track.x(), cy, track.x() + fill, cy + 2, Palette.accent, Palette.gradientAt(f));
+                int k = active ? 10 : 8, kx = track.x() + fill - k / 2, ky = cy + 1 - k / 2;
+                if (th.glow > 0f) Draw.shadow(g, kx, ky, k, k, 2, 5, Palette.alpha(Palette.accent, 0.55f), false);
+                Draw.round(g, kx, ky, k, k, 2, Palette.accent);
+                Draw.round(g, kx + 2, ky + 2, k - 4, k - 4, 1, Palette.TEXT_HI);
+            }
+            case SEGMENTS -> {
+                int n = 20, gap = 1;
+                float segW = (track.w() - gap * (n - 1)) / (float) n;
+                int lit = Math.round(f * n);
+                for (int i = 0; i < n; i++) {
+                    int sx = track.x() + Math.round(i * (segW + gap));
+                    int ex = track.x() + Math.round(i * (segW + gap) + segW);
+                    Draw.fill(g, sx, track.y() - 2, ex, track.y() + track.h() + 2, i < lit ? Palette.accent : Palette.SURFACE_3);
+                }
+            }
+        }
+    }
+
     /** A switch whose knob position is {@code t} (0 off, 1 on). */
     private static void toggle(GuiGraphicsExtractor g, Rect r, float t) {
-        Draw.pill(g, r.x(), r.y(), r.w(), r.h(), Palette.blend(Palette.SURFACE_3, Palette.accent, t));
+        Theme.Spec th = Palette.theme.spec;
+        if (th.toggle == Theme.Toggle.CHECK) {
+            // A square checkbox at the right end of the switch area; the fill grows in.
+            int s = r.h(), bx = r.x() + r.w() - s, by = r.y();
+            Draw.fill(g, bx + 1, by + 1, bx + s - 1, by + s - 1, Palette.SURFACE_2);
+            Draw.border(g, bx, by, s, s, Palette.blend(Palette.BORDER_HI, Palette.accent, t));
+            int inner = Math.round((s - 6) * t);
+            if (inner > 0) {
+                int ix = bx + (s - inner) / 2, iy = by + (s - inner) / 2;
+                if (th.glow > 0f) Draw.shadow(g, ix, iy, inner, inner, 1, 4, Palette.alpha(Palette.accent, 0.6f * t), false);
+                Draw.fill(g, ix, iy, ix + inner, iy + inner, Palette.accent);
+            }
+            return;
+        }
+        int on = Palette.blend(Palette.SURFACE_3, Palette.accent, t);
+        if (th.gradient && t > 0.01f) Draw.gradientPill(g, r.x(), r.y(), r.w(), r.h(), on, Palette.blend(Palette.SURFACE_3, Palette.accent2, t));
+        else Draw.pill(g, r.x(), r.y(), r.w(), r.h(), on);
         int d = r.h() - 4;
         int kx = r.x() + 2 + Math.round((r.w() - r.h()) * t), ky = r.y() + 2;
-        // A soft shadow under the knob gives it the depth of a native switch.
-        Draw.shadow(g, kx, ky + 1, d, d, d / 2, 2, 0x38000000, false);
+        // A soft shadow under the knob gives it the depth of a native switch (round knobs only;
+        // under a squared knob it shows as a stray dark edge).
+        if (Palette.radiusScale >= 0.9f) Draw.shadow(g, kx, ky + 1, d, d, d / 2, 2, 0x38000000, false);
         Draw.dot(g, kx, ky, d, Palette.blend(Palette.KNOB, 0xFFFFFFFF, t));
     }
 
     private void footer(GuiGraphicsExtractor g, Font font) {
         int y = bodyBottom();
-        Draw.fill(g, winX + 1, y, winX + WIN_W - 1, y + 1, Palette.alpha(0xFFFFFFFF, 0.06f));
+        Draw.fill(g, winX + 1, y, winX + WIN_W - 1, y + 1, Palette.LINE);
         String hint = binding != null
                 ? "Press a key to bind  \u00b7  Esc clears"
                 : waypointPage()
@@ -885,7 +1027,7 @@ public class ClickGuiScreen extends Screen {
         int thumb = Math.max(24, Math.round((float) visible / full * visible));
         float p = (float) (-scroll / (double) (full - visible));
         int ty = top + Math.round((visible - thumb) * Palette.clamp01(p));
-        Draw.round(g, x, ty + 4, 3, Math.max(12, thumb - 8), 1, Palette.alpha(0xFFFFFFFF, 0.18f));
+        Draw.round(g, x, ty + 4, 3, Math.max(12, thumb - 8), 1, Palette.SCROLL);
     }
 
     // =============================================================================

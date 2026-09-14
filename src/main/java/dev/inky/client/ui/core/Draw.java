@@ -294,6 +294,7 @@ public final class Draw {
     public static void round(GuiGraphicsExtractor g, int x, int y, int w, int h, int r, int color) {
         color = fade(color);
         if (w <= 0 || h <= 0 || (color >>> 24) == 0) return;
+        r = themed(r);
         float s = pixelScale();
         if (Math.abs(s - 1f) < 0.01f) { roundNative(g, x, y, w, h, r, color); return; }
         // Snap each edge separately so neighbouring shapes never gain or lose a seam pixel.
@@ -321,6 +322,33 @@ public final class Draw {
         g.blit(RenderPipelines.GUI_TEXTURED, tex, x + w - r, y,         r + 1f,  0f,      r, r, r, r, size, size, color);
         g.blit(RenderPipelines.GUI_TEXTURED, tex, x,         y + h - r, 0f,      r + 1f,  r, r, r, r, size, size, color);
         g.blit(RenderPipelines.GUI_TEXTURED, tex, x + w - r, y + h - r, r + 1f,  r + 1f,  r, r, r, r, size, size, color);
+    }
+
+    /** A radius after the theme's roundness is applied; square themes get sharp corners. */
+    private static int themed(int r) {
+        float k = Palette.radiusScale;
+        return k == 1f ? r : Math.max(0, Math.round(r * k));
+    }
+
+    /** Horizontal gradient, built from vertical strips (the GUI only has vertical gradients). */
+    public static void hgradient(GuiGraphicsExtractor g, int x0, int y0, int x1, int y1, int left, int right) {
+        int w = x1 - x0;
+        if (w <= 0 || y1 <= y0) return;
+        if (left == right) { fill(g, x0, y0, x1, y1, left); return; }
+        int strips = Math.max(1, Math.min(w, 24));
+        for (int i = 0; i < strips; i++) {
+            int sx0 = x0 + w * i / strips, sx1 = x0 + w * (i + 1) / strips;
+            fill(g, sx0, y0, sx1, y1, Palette.blend(left, right, (i + 0.5f) / strips));
+        }
+    }
+
+    /** A pill whose colour runs from {@code left} to {@code right}. */
+    public static void gradientPill(GuiGraphicsExtractor g, int x, int y, int w, int h, int left, int right) {
+        if (left == right || w <= h) { pill(g, x, y, w, h, left); return; }
+        int r = h / 2;
+        pill(g, x, y, h, h, left);
+        pill(g, x + w - h, y, h, h, right);
+        hgradient(g, x + r, y, x + w - r, y + h, Palette.blend(left, right, r / (float) w), Palette.blend(left, right, 1f - r / (float) w));
     }
 
     public static void pill(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
@@ -361,7 +389,8 @@ public final class Draw {
                 // solid inside so an offset shadow under an opaque knob has no hard inner edge.
                 double a = dist <= 0 ? (hollow ? 0 : 1) : Math.max(0, 1 - dist / spread);
                 a = a * a * (3 - 2 * a); // smoothstep falloff
-                image.setPixel(px, py, ((int) Math.round(a * 255) << 24));
+                // White, so the tint decides the colour: black for shadows, the accent for glows.
+                image.setPixel(px, py, ((int) Math.round(a * 255) << 24) | 0xFFFFFF);
             }
         }
         id = Identifier.fromNamespaceAndPath("inky-client", "ui/shadow_" + r + "_" + spread + (hollow ? "_h" : "_f"));
@@ -379,6 +408,7 @@ public final class Draw {
     public static void shadow(GuiGraphicsExtractor g, int x, int y, int w, int h, int r, int spread, int color, boolean hollow) {
         color = fade(color);
         if (w <= 0 || h <= 0 || (color >>> 24) == 0) return;
+        r = themed(r);
         float s = pixelScale();
         int nx = Math.round(x * s), ny = Math.round(y * s);
         int nw = Math.round((x + w) * s) - nx, nh = Math.round((y + h) * s) - ny;
@@ -408,6 +438,6 @@ public final class Draw {
     }
 
     public static void divider(GuiGraphicsExtractor g, int x, int y, int w, int inset) {
-        fill(g, x + inset, y, x + w - inset, y + 1, Palette.BORDER);
+        fill(g, x + inset, y, x + w - inset, y + 1, Palette.LINE);
     }
 }

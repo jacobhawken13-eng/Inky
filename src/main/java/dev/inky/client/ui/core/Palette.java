@@ -3,43 +3,60 @@ package dev.inky.client.ui.core;
 /**
  * The Inky design system: colour roles, spacing, radii.
  *
- * <p>This replaces the old navy/cyan scheme. The surface ramp is a true neutral so the
- * accent — which the user picks — is the only chromatic element on screen and never fights
- * a coloured background. Roles are named by function, never used as raw hex at call sites.
+ * <p>Roles are named by function, never used as raw hex at call sites. Colours come from the
+ * active {@link Theme}, applied with {@link #apply}; the accent can additionally be overridden
+ * by the Interface module (custom colour or rainbow). The field defaults are the Inky theme, so
+ * anything drawn before a theme is applied still looks right.
  *
- * <p>Every value is ARGB. {@link #accent} is the one mutable entry, driven by the Interface
- * module; everything else is fixed.
+ * <p>Every value is ARGB.
  */
 public final class Palette {
 
     private Palette() {}
 
+    /** The theme whose values are currently loaded. */
+    public static Theme theme = Theme.INKY;
+
     // ── Accent ──────────────────────────────────────────────────────────────────
 
     public static final int DEFAULT_ACCENT = 0xFF7C5CFF; // indigo-violet
 
-    /** Current accent (ARGB), written by the Interface module. */
+    /** Current accent (ARGB), written by the theme or the Interface module. */
     public static int accent = DEFAULT_ACCENT;
+    /** Second accent, the far end of gradients. */
+    public static int accent2 = 0xFF3DB8FF;
 
     // ── Surfaces (ascending elevation) ──────────────────────────────────────────
 
-    /** Window body. Slightly translucent so the world reads through without a dim layer. */
-    public static final int BG         = 0xF20B0B0E;
-    public static final int SURFACE    = 0xFF131318;
-    public static final int SURFACE_2  = 0xFF1B1B22;
-    public static final int SURFACE_3  = 0xFF24242D;
-    public static final int HOVER      = 0xFF2C2C37;
+    /** Window body, and the more translucent body used over a blurred world. */
+    public static int WINDOW      = 0xF20B0B0E;
+    public static int WINDOW_BLUR = 0xD60C0C11;
+    public static int BG          = 0xF20B0B0E;
+    public static int SURFACE     = 0xFF131318;
+    public static int SURFACE_2   = 0xFF1B1B22;
+    public static int SURFACE_3   = 0xFF24242D;
+    public static int HOVER       = 0xFF2C2C37;
 
-    public static final int BORDER     = 0xFF2A2A34;
-    public static final int BORDER_HI  = 0xFF3A3A47;
-    public static final int TRACK      = 0xFF33333F;
-    public static final int KNOB       = 0xFF8E8EA0;
+    public static int BORDER      = 0xFF2A2A34;
+    public static int BORDER_HI   = 0xFF3A3A47;
+    public static int TRACK       = 0xFF33333F;
+    public static int KNOB        = 0xFF8E8EA0;
+
+    /** Hairline dividers, the window edge, and scrollbar thumbs. */
+    public static int LINE        = 0x0DFFFFFF;
+    public static int OUTLINE     = 0x14FFFFFF;
+    public static int SCROLL      = 0x2EFFFFFF;
+
+    /** Window drop shadow, HUD panel fill and HUD panel shadow. */
+    public static int WINDOW_SHADOW = 0x9A000000;
+    public static int GLASS         = 0xB40C0C11;
+    public static int HUD_SHADOW    = 0x3C000000;
 
     // ── Text (three fixed contrast steps) ───────────────────────────────────────
 
-    public static final int TEXT_HI    = 0xFFF4F4F7;
-    public static final int TEXT_MID   = 0xFFA0A0AE;
-    public static final int TEXT_LO    = 0xFF6B6B7B;
+    public static int TEXT_HI     = 0xFFF4F4F7;
+    public static int TEXT_MID    = 0xFFA0A0AE;
+    public static int TEXT_LO     = 0xFF6B6B7B;
 
     // ── Status ──────────────────────────────────────────────────────────────────
 
@@ -53,7 +70,29 @@ public final class Palette {
 
     // ── Corner radii ────────────────────────────────────────────────────────────
 
+    /** Base radii; {@link Draw} multiplies every radius by {@link #radiusScale}. */
     public static final int R_SM = 4, R_MD = 6, R_LG = 10;
+    public static float radiusScale = 1f;
+
+    /** Loads every value from {@code t}, including its accent. */
+    public static void apply(Theme t) {
+        Theme.Spec s = t.spec;
+        theme = t;
+        accent = s.accent;
+        accent2 = s.accent2;
+        WINDOW = s.window; WINDOW_BLUR = s.windowBlur; BG = s.window;
+        SURFACE = s.surface; SURFACE_2 = s.surface2; SURFACE_3 = s.surface3; HOVER = s.hover;
+        BORDER = s.border; BORDER_HI = s.borderHi; TRACK = s.track; KNOB = s.knob;
+        LINE = s.line; OUTLINE = s.outline; SCROLL = s.scroll;
+        WINDOW_SHADOW = s.windowShadow; GLASS = s.glass; HUD_SHADOW = s.hudShadow;
+        TEXT_HI = s.textHi; TEXT_MID = s.textMid; TEXT_LO = s.textLo;
+        radiusScale = s.radius;
+    }
+
+    /** Colour along the accent gradient, 0 at {@link #accent} and 1 at {@link #accent2}. */
+    public static int gradientAt(float t) {
+        return theme.spec.gradient ? blend(accent, accent2, t) : accent;
+    }
 
     // ── Colour maths ────────────────────────────────────────────────────────────
 

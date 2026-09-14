@@ -15,17 +15,68 @@ import net.minecraft.client.gui.screens.TitleScreen;
 public final class DebugCapture {
 
     private static final boolean HUD = Boolean.getBoolean("inky.captureHud");
-    private static final boolean ENABLED = Boolean.getBoolean("inky.captureGui") || HUD;
+    /** Captures the ClickGUI and HUD once per theme, in a single launch. */
+    private static final boolean THEMES = Boolean.getBoolean("inky.captureThemes");
+    private static final boolean ENABLED = Boolean.getBoolean("inky.captureGui") || HUD || THEMES;
+    private static final String[] THEME_MODULES = { "ESP", "Tracers", "Nametags", "Chams", "BlockESP" };
 
-    private static int stage, ticks;
+    private static int stage, ticks, themeIndex;
 
     private DebugCapture() {}
+
+    private static void startTheme(Minecraft mc) {
+        dev.inky.client.ui.core.Theme t = dev.inky.client.ui.core.Theme.values()[themeIndex];
+        dev.inky.client.module.modules.misc.Interface.INSTANCE.theme.setValue(t);
+        ClickGuiScreen screen = new ClickGuiScreen();
+        screen.debugPreset();
+        mc.gui.setScreen(screen);
+    }
+
+    private static void grab(Minecraft mc, String label) {
+        String theme = dev.inky.client.ui.core.Palette.theme.name();
+        Screenshot.grab(mc.gameDirectory, mc.gameRenderer.mainRenderTarget(),
+                msg -> InkyClient.LOG.info("[capture] {} {}: {}", theme, label, msg.getString()));
+    }
+
+    private static void setModules(boolean on) {
+        for (String name : THEME_MODULES) {
+            var m = InkyClient.MODULE_MANAGER.getByName(name);
+            if (m != null) m.setEnabled(on);
+        }
+    }
 
     public static void tick(Minecraft mc) {
         if (!ENABLED) return;
         switch (stage) {
+            case 10 -> {
+                if (++ticks >= 40) {
+                    grab(mc, "gui");
+                    mc.gui.setScreen(new dev.inky.client.ui.HudPreviewScreen());
+                    stage = 11;
+                    ticks = 0;
+                }
+            }
+            case 11 -> {
+                if (++ticks >= 40) {
+                    grab(mc, "hud");
+                    if (++themeIndex < dev.inky.client.ui.core.Theme.values().length) {
+                        startTheme(mc);
+                        stage = 10;
+                    } else {
+                        setModules(false);
+                        dev.inky.client.module.modules.misc.Interface.INSTANCE.theme.setValue(dev.inky.client.ui.core.Theme.INKY);
+                        stage = 2;
+                    }
+                    ticks = 0;
+                }
+            }
             case 0 -> {
-                if (mc.gui.screen() instanceof TitleScreen && ++ticks > 20) {
+                if (THEMES && mc.gui.screen() instanceof TitleScreen && ++ticks > 20) {
+                    setModules(true);
+                    startTheme(mc);
+                    stage = 10;
+                    ticks = 0;
+                } else if (!THEMES && mc.gui.screen() instanceof TitleScreen && ++ticks > 20) {
                     if (Boolean.getBoolean("inky.streamProof")) dev.inky.client.module.modules.misc.StreamProof.INSTANCE.enable();
                     if (Boolean.getBoolean("inky.captureFullbright")) dev.inky.client.module.modules.render.Fullbright.INSTANCE.enable();
                     if (HUD) {
