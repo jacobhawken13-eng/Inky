@@ -1,6 +1,7 @@
 package dev.inky.client.mixin;
 
 import dev.inky.client.module.modules.movement.AutoWalk;
+import dev.inky.client.module.modules.movement.CeilingSprint;
 import dev.inky.client.module.modules.movement.Freecam;
 import dev.inky.client.module.modules.movement.Parkour;
 import dev.inky.client.module.modules.movement.SafeWalk;
@@ -33,11 +34,15 @@ public class MovementInputMixin {
 
         boolean forward = k.forward() || (AutoWalk.INSTANCE != null && AutoWalk.INSTANCE.active());
         boolean backward = k.backward() && k.forward() == forward;
-        boolean jump = k.jump() || (Parkour.INSTANCE != null && Parkour.INSTANCE.shouldJump(p, k));
+        Input moved = new Input(forward, backward, k.left(), k.right(), k.jump(), k.shift(), k.sprint());
+        CeilingSprint ceiling = CeilingSprint.INSTANCE;
+        boolean jump = k.jump() || (Parkour.INSTANCE != null && Parkour.INSTANCE.shouldJump(p, k))
+            || (ceiling != null && ceiling.shouldJump(p, moved));
         boolean shift = k.shift() || (SafeWalk.INSTANCE != null && SafeWalk.INSTANCE.forceSneak(p));
-        if (forward == k.forward() && backward == k.backward() && jump == k.jump() && shift == k.shift()) return;
+        boolean sprint = k.sprint() || (ceiling != null && ceiling.shouldSprint(p, moved));
+        if (forward == k.forward() && backward == k.backward() && jump == k.jump() && shift == k.shift() && sprint == k.sprint()) return;
 
-        input.keyPresses = new Input(forward, backward, k.left(), k.right(), jump, shift, k.sprint());
+        input.keyPresses = new Input(forward, backward, k.left(), k.right(), jump, shift, sprint);
         ((ClientInputAccessor) input).inky$setMoveVector(new Vec2(impulse(k.left(), k.right()), impulse(forward, backward)).normalized());
     }
 

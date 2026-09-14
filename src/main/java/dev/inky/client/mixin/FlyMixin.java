@@ -2,6 +2,7 @@ package dev.inky.client.mixin;
 
 import dev.inky.client.module.modules.movement.ElytraFly;
 import dev.inky.client.module.modules.movement.Fly;
+import dev.inky.client.module.modules.movement.GhostBridge;
 import dev.inky.client.module.modules.movement.Speed;
 import dev.inky.client.module.modules.movement.Spider;
 import dev.inky.client.module.modules.movement.Step;
@@ -33,6 +34,10 @@ public class FlyMixin {
             if (elytra != null) return elytra;
         }
         Vec3 out = delta;
+        if (GhostBridge.INSTANCE != null) {
+            Vec3 ghost = GhostBridge.INSTANCE.modify(out);
+            if (ghost != null) out = ghost;
+        }
         if (Speed.INSTANCE != null) {
             Vec3 speed = Speed.INSTANCE.modify(out);
             if (speed != null) out = speed;

@@ -94,6 +94,8 @@ public class ModuleManager {
         register(new Speed());
         register(new AutoWalk());
         register(new Parkour());
+        register(new CeilingSprint());
+        register(new GhostBridge());
         register(new AntiVoid());
         register(new Spider());
         register(new Sprint());
