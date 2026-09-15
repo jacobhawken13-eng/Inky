@@ -75,6 +75,7 @@ public class InkyClient implements ClientModInitializer {
             dev.inky.client.core.ServerMobFarmTest.tick(client);
             dev.inky.client.core.ServerBaritoneTest.tick(client);
             dev.inky.client.core.ServerBaritoneRealTest.tick(client);
+            dev.inky.client.core.ServerWaterTest.tick(client);
             dev.inky.client.core.MovementSelfTest.tick(client);
             CONFIG.flushIfDirty();
             dev.inky.client.core.DebugCapture.tick(client);

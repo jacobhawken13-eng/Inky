@@ -128,6 +128,7 @@ public class ModuleManager {
         register(new ChestSorter());
         register(new GhostHand());
         register(new dev.inky.client.module.modules.player.MobFarm());
+        register(new dev.inky.client.module.modules.player.WaterBreathing());
         register(new ChestStealer());
         register(new FastBreak());
 
