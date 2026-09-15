@@ -30,6 +30,14 @@ public class MultiPlayerGameModeMixin {
         InkyClient.EVENT_BUS.post(new AttackEntityEvent(entity));
     }
 
+    /** After the attack packet: AntiHunger puts back the sprint state it showed the server for the hit. */
+    @Inject(method = "attack", at = @At("TAIL"))
+    private void inky$afterAttack(Player player, Entity entity, CallbackInfo ci) {
+        if (dev.inky.client.module.modules.player.AntiHunger.INSTANCE != null) {
+            dev.inky.client.module.modules.player.AntiHunger.INSTANCE.afterAttack();
+        }
+    }
+
     @Inject(method = "startDestroyBlock", at = @At("HEAD"))
     private void inky$onStartDestroy(BlockPos pos, Direction direction, CallbackInfoReturnable<Boolean> cir) {
         InkyClient.EVENT_BUS.post(new BlockBreakEvent(pos, direction));
