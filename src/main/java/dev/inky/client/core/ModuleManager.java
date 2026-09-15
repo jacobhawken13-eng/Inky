@@ -151,6 +151,16 @@ public class ModuleManager {
         register(new Interface());
         register(new StreamProof());
         register(new AntiCheatAware());
+
+        // --- Baritone (only when a Baritone jar is in the mods folder) ---
+        if (dev.inky.client.baritone.BaritoneBridge.available()) {
+            register(new dev.inky.client.module.modules.baritone.Mine());
+            register(new dev.inky.client.module.modules.baritone.Goto());
+            register(new dev.inky.client.module.modules.baritone.Follow());
+            register(new dev.inky.client.module.modules.baritone.Explore());
+            register(new dev.inky.client.module.modules.baritone.Farm());
+            register(new dev.inky.client.module.modules.baritone.BaritoneSettings());
+        }
     }
 
     void register(Module module) {

@@ -418,6 +418,7 @@ public class ClickGuiScreen extends Screen {
         for (Category c : Category.values()) {
             int on = 0;
             List<Module> in = InkyClient.MODULE_MANAGER.getModulesByCategory(c);
+            if (in.isEmpty()) continue; // Baritone, when it is not installed
             for (Module m : in) if (m.isEnabled()) on++;
             Rect r = new Rect(winX + 8, y, RAIL_W - 16, RAIL_ROW - 4);
             railRects.add(r);
@@ -1286,8 +1287,10 @@ public class ClickGuiScreen extends Screen {
 
     /** Fixed state for {@code DebugCapture}: Render page, ESP selected, a colour picker open. */
     public void debugPreset() {
-        page = "waypoints".equals(System.getProperty("inky.capturePage")) ? PAGE_WAYPOINTS : Category.RENDER.ordinal();
-        selected = InkyClient.MODULE_MANAGER.getByName("ESP");
+        String capturePage = System.getProperty("inky.capturePage");
+        page = "waypoints".equals(capturePage) ? PAGE_WAYPOINTS
+            : "baritone".equals(capturePage) ? Category.BARITONE.ordinal() : Category.RENDER.ordinal();
+        selected = InkyClient.MODULE_MANAGER.getByName("baritone".equals(capturePage) ? "Mine" : "ESP");
         if (selected != null) {
             for (Setting<?> s : selected.getSettings()) {
                 if (s instanceof ColorSetting cs && s.isVisible()) { expanded.add(cs); break; }

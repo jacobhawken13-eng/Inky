@@ -8,7 +8,9 @@ public enum Category {
     RENDER   ("Render",   0xFFA78BFA),
     PLAYER   ("Player",   0xFF6EE7A8),
     HUD      ("HUD",      0xFFFBBF57),
-    MISC     ("Misc",     0xFFF472B6);
+    MISC     ("Misc",     0xFFF472B6),
+    /** Only has modules when a Baritone jar is installed; empty categories are hidden in the ClickGUI. */
+    BARITONE ("Baritone", 0xFF60A5FA);
 
     private final String displayName;
     private final int    color;

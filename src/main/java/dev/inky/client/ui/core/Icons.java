@@ -128,6 +128,7 @@ public final class Icons {
             case PLAYER   -> PERSON;
             case HUD      -> LAYOUT;
             case MISC     -> SLIDERS;
+            case BARITONE -> PIN;
         };
     }
 

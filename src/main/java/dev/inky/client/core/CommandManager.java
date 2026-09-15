@@ -45,6 +45,7 @@ public class CommandManager {
             case "search" -> search(args);
             case "waypoint", "wp" -> waypoint(args);
             case "plugins", "pl" -> plugins();
+            case "baritone", "b" -> baritone(args, input);
             case "help"   -> help();
             default       -> msg("&cUnknown command &f" + args[0] + "&c. Try &f.help");
         }
@@ -304,7 +305,61 @@ public class CommandManager {
         msg("&f.search <add|remove|list|clear> [block] [colour] &7- blocks for Search");
         msg("&f.waypoint <add|remove|hide|show|list|clear> [name] &7- waypoints (alias .wp; also the ClickGUI page)");
         msg("&f.plugins &7- list server plugins");
+        if (dev.inky.client.baritone.BaritoneBridge.available()) {
+            msg("&f.b <stop|goto x [y] z|mine add|remove|list|clear [block]|any Baritone command> &7- Baritone");
+        }
         msg("&7Open the ClickGUI with Right Shift (rebind in Controls).");
+    }
+
+    private void baritone(String[] args, String input) {
+        if (!dev.inky.client.baritone.BaritoneBridge.available()) {
+            msg("&cBaritone is not installed. Put a Baritone jar for 26.2 in your mods folder.");
+            return;
+        }
+        if (args.length < 2) {
+            msg("&cUsage: &f.b <stop|goto x [y] z|mine add|remove|list|clear [block]|any Baritone command>");
+            return;
+        }
+        var modules = InkyClient.MODULE_MANAGER;
+        String sub = args[1].toLowerCase(Locale.ROOT);
+        if (sub.equals("stop") || sub.equals("cancel")) {
+            dev.inky.client.module.modules.baritone.BaritoneTask.stopAll();
+            msg("&aBaritone stopped");
+            return;
+        }
+        if (sub.equals("goto") && (args.length == 4 || args.length == 5)) {
+            var go = (dev.inky.client.module.modules.baritone.Goto) modules.getByName("Goto");
+            try {
+                int x = Integer.parseInt(args[2]);
+                int y = args.length == 5 ? Integer.parseInt(args[3]) : (mc.player != null ? mc.player.blockPosition().getY() : 64);
+                int z = Integer.parseInt(args[args.length - 1]);
+                go.setCoordinates(x, y, z);
+                go.ignoreHeight.setValue(args.length == 4);
+            } catch (NumberFormatException e) {
+                msg("&cCoordinates must be whole numbers");
+                return;
+            }
+            if (go.isEnabled()) go.disable();
+            go.enable();
+            InkyClient.CONFIG.markDirty();
+            return;
+        }
+        if (sub.equals("mine") && args.length >= 3 && java.util.List.of("add", "remove", "del", "list", "clear").contains(args[2].toLowerCase(Locale.ROOT))) {
+            var mine = (dev.inky.client.module.modules.baritone.Mine) modules.getByName("Mine");
+            String action = args[2].toLowerCase(Locale.ROOT);
+            switch (action) {
+                case "list" -> msg(mine.listCustom());
+                case "clear" -> msg(mine.clearCustom());
+                default -> {
+                    if (args.length < 4) { msg("&cUsage: &f.b mine " + action + " <block>"); return; }
+                    msg(action.equals("add") ? mine.addCustom(args[3]) : mine.removeCustom(args[3]));
+                }
+            }
+            return;
+        }
+        // Anything else goes to Baritone as it is, like its own # prefix.
+        String raw = input.substring(input.indexOf(' ') + 1).trim();
+        if (!dev.inky.client.baritone.BaritoneBridge.command(raw)) msg("&cBaritone did not accept &f" + raw);
     }
 
     private void msg(String s) {
