@@ -5,6 +5,7 @@ import dev.inky.client.module.modules.movement.CeilingSprint;
 import dev.inky.client.module.modules.movement.Freecam;
 import dev.inky.client.module.modules.movement.Parkour;
 import dev.inky.client.module.modules.movement.SafeWalk;
+import dev.inky.client.module.modules.player.MobFarm;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.ClientInput;
 import net.minecraft.client.player.KeyboardInput;
@@ -34,16 +35,21 @@ public class MovementInputMixin {
 
         boolean forward = k.forward() || (AutoWalk.INSTANCE != null && AutoWalk.INSTANCE.active());
         boolean backward = k.backward() && k.forward() == forward;
-        Input moved = new Input(forward, backward, k.left(), k.right(), k.jump(), k.shift(), k.sprint());
+        boolean left = k.left(), right = k.right();
+        MobFarm farm = MobFarm.INSTANCE;
+        boolean[] walk = farm == null ? null : farm.walkKeys(p, k);
+        if (walk != null) { forward = walk[0]; backward = walk[1]; left = walk[2]; right = walk[3]; }
+        Input moved = new Input(forward, backward, left, right, k.jump(), k.shift(), k.sprint());
         CeilingSprint ceiling = CeilingSprint.INSTANCE;
         boolean jump = k.jump() || (Parkour.INSTANCE != null && Parkour.INSTANCE.shouldJump(p, k))
             || (ceiling != null && ceiling.shouldJump(p, moved));
         boolean shift = k.shift() || (SafeWalk.INSTANCE != null && SafeWalk.INSTANCE.forceSneak(p));
         boolean sprint = k.sprint() || (ceiling != null && ceiling.shouldSprint(p, moved));
-        if (forward == k.forward() && backward == k.backward() && jump == k.jump() && shift == k.shift() && sprint == k.sprint()) return;
+        if (forward == k.forward() && backward == k.backward() && left == k.left() && right == k.right()
+                && jump == k.jump() && shift == k.shift() && sprint == k.sprint()) return;
 
-        input.keyPresses = new Input(forward, backward, k.left(), k.right(), jump, shift, sprint);
-        ((ClientInputAccessor) input).inky$setMoveVector(new Vec2(impulse(k.left(), k.right()), impulse(forward, backward)).normalized());
+        input.keyPresses = new Input(forward, backward, left, right, jump, shift, sprint);
+        ((ClientInputAccessor) input).inky$setMoveVector(new Vec2(impulse(left, right), impulse(forward, backward)).normalized());
     }
 
     private static float impulse(boolean positive, boolean negative) {

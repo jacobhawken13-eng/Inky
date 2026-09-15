@@ -29,5 +29,7 @@ public class MinecraftMixin {
         Minecraft self = (Minecraft) (Object) this;
         if (self.isWindowActive()) return;
         if (AutoFish.INSTANCE != null && AutoFish.INSTANCE.keepRunningUnfocused()) ci.cancel();
+        var farm = dev.inky.client.module.modules.player.MobFarm.INSTANCE;
+        if (farm != null && farm.keepRunningUnfocused()) ci.cancel();
     }
 }
