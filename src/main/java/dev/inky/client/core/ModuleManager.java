@@ -136,6 +136,7 @@ public class ModuleManager {
         register(new ArmorHud());
         register(new CoordinatesHud());
         register(new CpsHud());
+        register(new FishingHud());
         register(new FpsHud());
         register(new KeystrokesHud());
         register(new PingHud());

@@ -1,0 +1,128 @@
+package dev.inky.client.core;
+
+import dev.inky.client.InkyClient;
+import dev.inky.client.module.modules.hud.FishingHud;
+import dev.inky.client.module.modules.player.AutoFish;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.InteractionHand;
+
+import java.util.Locale;
+
+/**
+ * Development aid, off unless launched with {@code -Dinky.testFishingServer=true} straight into a
+ * local dedicated server (flat world, operator). Builds an open pond and a 1x1 hole, fishes in
+ * each with an enchanted rod, and checks that FishingInfo's open-water test matches where
+ * treasure is actually possible, that its odds follow the rod's Luck of the Sea, and that catches
+ * are counted. Logs with {@code [fishingtest]} and closes the game.
+ */
+public final class ServerFishingTest {
+
+    private static final boolean ENABLED = Boolean.getBoolean("inky.testFishingServer");
+
+    private static int ticks;
+    private static BlockPos base;
+    private static Object connection;
+    private static boolean stopped;
+
+    private ServerFishingTest() {}
+
+    public static void tick(Minecraft mc) {
+        if (!ENABLED || stopped) return;
+        if (connection != null && mc.getConnection() != connection) {
+            InkyClient.LOG.info("[fishingtest] UNEXPECTED disconnect at test tick {}; stopping", ticks);
+            stopped = true;
+            mc.stop();
+            return;
+        }
+        if (mc.player == null || mc.level == null || mc.getConnection() == null) return;
+        if (connection == null) {
+            if (mc.hasSingleplayerServer()) {
+                InkyClient.LOG.info("[fishingtest] refusing to run in singleplayer");
+                stopped = true;
+                mc.stop();
+                return;
+            }
+            connection = mc.getConnection();
+        }
+        var p = mc.player;
+        FishingHud hud = FishingHud.INSTANCE;
+        ++ticks;
+
+        switch (ticks) {
+            // Start from a fixed spot, so a world left over from an earlier run cannot drift it.
+            case 60 -> {
+                command(mc, "gamemode survival");
+                command(mc, "tp @s 0.5 -60 0.5 -90 40");
+            }
+            case 100 -> {
+                base = p.blockPosition();
+                int x = base.getX(), y = base.getY(), z = base.getZ();
+                command(mc, "gamemode survival");
+                command(mc, "difficulty peaceful");
+                command(mc, "time set noon");
+                command(mc, "clear");
+                // An open pond to the east, and a 1x1 hole to the west with stone all around it.
+                command(mc, f("fill %d %d %d %d %d %d minecraft:air", x + 3, y, z - 4, x + 11, y + 3, z + 4));
+                command(mc, f("fill %d %d %d %d %d %d minecraft:water", x + 3, y - 3, z - 4, x + 11, y - 1, z + 4));
+                command(mc, f("fill %d %d %d %d %d %d minecraft:stone", x - 11, y - 3, z - 4, x - 3, y + 2, z + 4));
+                command(mc, f("fill %d %d %d %d %d %d minecraft:water", x - 7, y - 2, z, x - 7, y - 1, z));
+                command(mc, f("setblock %d %d %d minecraft:air", x - 7, y, z));
+                command(mc, "item replace entity @s hotbar.0 with minecraft:fishing_rod[enchantments={levels:{\"minecraft:luck_of_the_sea\":3,\"minecraft:lure\":3}}]");
+                hud.enable();
+            }
+            case 140 -> dev.inky.client.util.InventoryUtil.switchToSlot(0);
+            case 160 -> {
+                // Stand at the pond edge looking down at the water; AutoFish casts and reels.
+                command(mc, f("tp @s %d.5 %d %d.5 -90 40", base.getX() + 2, base.getY(), base.getZ()));
+                log(mc, "at the open pond holding " + p.getMainHandItem().getHoverName().getString()
+                    + ", luck " + fmt(hud.luck()) + " (expected 3.00)");
+                AutoFish.INSTANCE.enable();
+            }
+            case 240 -> {
+                int[] w = hud.weights(Boolean.TRUE.equals(hud.openWater()));
+                log(mc, "pond: bobber out " + (p.fishing != null) + ", open water " + hud.openWater()
+                    + " (expected true), weights fish/junk/treasure " + w[0] + "/" + w[1] + "/" + w[2]
+                    + " (expected 82/4/11)");
+            }
+            case 260 -> {
+                // The same check on two known spots: the middle of the pond, and the 1x1 hole.
+                BlockPos pond = new BlockPos(base.getX() + 7, base.getY() - 1, base.getZ());
+                BlockPos hole = new BlockPos(base.getX() - 7, base.getY() - 1, base.getZ());
+                int[] closed = hud.weights(false);
+                log(mc, "open water at the pond middle " + hud.openWaterAt(pond) + " (expected true), at the 1x1 hole "
+                    + hud.openWaterAt(hole) + " (expected false); closed-water weights fish/junk/treasure "
+                    + closed[0] + "/" + closed[1] + "/" + closed[2] + " (expected 82/4/0)");
+            }
+            case 1400 -> log(mc, "after a minute at the pond: catches " + hud.catches() + " (expected 1 or more), treasure "
+                + hud.treasureCaught());
+            case 1420 -> {
+                AutoFish.INSTANCE.disable();
+                if (p.fishing != null) mc.gameMode.useItem(p, InteractionHand.MAIN_HAND);
+            }
+            case 1520 -> {
+                log(mc, "done");
+                stopped = true;
+                mc.stop();
+            }
+            default -> { }
+        }
+    }
+
+    private static void command(Minecraft mc, String command) {
+        mc.getConnection().sendCommand(command);
+    }
+
+    private static String f(String format, Object... args) {
+        return String.format(Locale.ROOT, format, args);
+    }
+
+    private static String fmt(double v) {
+        return String.format(Locale.ROOT, "%.2f", v);
+    }
+
+    private static void log(Minecraft mc, String msg) {
+        InkyClient.LOG.info("[fishingtest] {} (pos {}, {}, {})", msg,
+                fmt(mc.player.getX()), fmt(mc.player.getY()), fmt(mc.player.getZ()));
+    }
+}
