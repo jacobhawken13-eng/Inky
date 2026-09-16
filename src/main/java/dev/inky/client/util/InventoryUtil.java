@@ -88,6 +88,16 @@ public final class InventoryUtil {
         click(screenSlot, 0, ContainerInput.PICKUP);
     }
 
+    /** Throws one item from a slot on the floor, as the drop key does. */
+    public static void dropOne(int screenSlot) {
+        click(screenSlot, 0, ContainerInput.THROW);
+    }
+
+    /** Throws a whole stack on the floor, as the drop key does with control held. */
+    public static void dropSlot(int screenSlot) {
+        click(screenSlot, 1, ContainerInput.THROW);
+    }
+
     private static void click(int screenSlot, int button, ContainerInput input) {
         if (mc.player == null || mc.gameMode == null) return;
         var menu = mc.player.containerMenu;

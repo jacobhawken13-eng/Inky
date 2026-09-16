@@ -129,6 +129,7 @@ public class ModuleManager {
         register(new GhostHand());
         register(new dev.inky.client.module.modules.player.MobFarm());
         register(new dev.inky.client.module.modules.player.WaterBreathing());
+        register(new dev.inky.client.module.modules.player.TreasureFishing());
         register(new ChestStealer());
         register(new FastBreak());
 

@@ -61,6 +61,7 @@ public class InkyClient implements ClientModInitializer {
         // flush once, then hotkeys, then any pending config write.
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             long perfStart = dev.inky.client.core.Perf.start();
+            dev.inky.client.core.FishingTracker.tick(client);
             MODULE_MANAGER.tick();
             dev.inky.client.core.Perf.end(dev.inky.client.core.Perf.TICK, perfStart);
             ROTATION_MANAGER.flush();
