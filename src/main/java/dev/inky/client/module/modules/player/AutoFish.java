@@ -21,6 +21,8 @@ import java.util.Random;
 public class AutoFish extends Module {
 
     public final NumberSetting<Integer> recastDelay = register(new NumberSetting<>("Recast Delay", "Ticks before recasting", 14, 4, 60));
+    public final BooleanSetting fastRecast = register(new BooleanSetting("Fast Recast",
+        "Cast again almost immediately after reeling in, about 5% more catches an hour", false));
     public final BooleanSetting autoCast = register(new BooleanSetting("Auto Cast", "Cast automatically when idle", true));
     public final BooleanSetting background = register(new BooleanSetting("Work In Background",
         "Keep fishing while the game is tabbed out, without opening the pause menu", true));
@@ -33,6 +35,7 @@ public class AutoFish extends Module {
     public AutoFish() {
         super("AutoFish", "Catches fish automatically and recasts", Category.PLAYER);
         INSTANCE = this;
+        recastDelay.visibleWhen(() -> !fastRecast.get());
     }
 
     @Override protected void onEnable() { cooldown = 0; }
@@ -53,7 +56,7 @@ public class AutoFish extends Module {
         }
 
         if (((FishingHookAccessor) hook).inky$isBiting()) {
-            use(hand, recastDelay.asInt() + random.nextInt(6));
+            use(hand, fastRecast.get() ? 3 + random.nextInt(2) : recastDelay.asInt() + random.nextInt(6));
         }
     }
 

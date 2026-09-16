@@ -46,6 +46,8 @@ public class FishingHud extends HudModule {
         "Whether treasure is possible where your bobber is", true));
     public final BooleanSetting showOdds = register(new BooleanSetting("Odds",
         "Chance of fish, junk and treasure with your luck", true));
+    public final BooleanSetting showSpeed = register(new BooleanSetting("Speed",
+        "How fast bites come where your bobber is: rain helps, a blocked sky halves it", true));
     public final BooleanSetting showRod = register(new BooleanSetting("Rod",
         "Luck of the Sea, Lure and uses left", true));
     public final BooleanSetting showSession = register(new BooleanSetting("Session",
@@ -101,6 +103,29 @@ public class FishingHud extends HudModule {
         LocalPlayer p = mc.player;
         if (p == null || p.fishing == null || mc.level == null) return null;
         return openWaterAt(p.fishing.blockPosition());
+    }
+
+    /**
+     * How fast the wait counts down for a bobber in this block. Each tick the server adds one for
+     * a 25% chance of rain and takes one for a 50% chance of no sky ({@code FishingHook
+     * .catchingFish}), so on average rain is a quarter faster and a roof is half as fast. Rain
+     * needs open sky, so a roof cancels the bonus as well.
+     */
+    public float speedAt(BlockPos bobber) {
+        if (mc.level == null) return 1f;
+        BlockPos above = bobber.above();
+        boolean sky = mc.level.canSeeSky(above);
+        float speed = 1f;
+        if (sky && mc.level.isRainingAt(above)) speed += 0.25f;
+        if (!sky) speed -= 0.5f;
+        return speed;
+    }
+
+    /** The speed where your bobber is, or null when it is not out. */
+    public Float speed() {
+        LocalPlayer p = mc.player;
+        if (p == null || p.fishing == null || mc.level == null) return null;
+        return speedAt(p.fishing.blockPosition());
     }
 
     private enum Water { ABOVE, INSIDE, INVALID }
@@ -165,6 +190,16 @@ public class FishingHud extends HudModule {
         if (showOdds.get()) {
             yy = line(g, font, yy, "Fish &f" + pct(w[0], total) + " &7Junk &f" + pct(w[1], total)
                 + " &7Treasure &f" + pct(w[2], total), Palette.accent);
+        }
+        if (showSpeed.get()) {
+            Float speed = speed();
+            if (speed != null) {
+                BlockPos above = p.fishing.blockPosition().above();
+                boolean sky = mc.level.canSeeSky(above);
+                String why = !sky ? "&csky blocked" : (mc.level.isRainingAt(above) ? "&araining" : "&7clear sky");
+                yy = line(g, font, yy, "Speed " + (speed < 1 ? "&c" : speed > 1 ? "&a" : "&f")
+                    + String.format(Locale.ROOT, "%.2fx", speed) + " &7(" + why + "&7)", Palette.accent);
+            }
         }
         if (showRod.get()) {
             ItemStack rod = rod();

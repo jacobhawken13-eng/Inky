@@ -153,6 +153,7 @@ public class ModuleManager {
         register(new AutoReconnect());
         register(new Interface());
         register(new StreamProof());
+        register(new PlayerAlert());
         register(new AntiCheatAware());
 
         // --- Baritone (only when a Baritone jar is in the mods folder) ---

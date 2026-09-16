@@ -73,6 +73,11 @@ public final class ServerFishingTest {
                 command(mc, f("setblock %d %d %d minecraft:air", x - 7, y, z));
                 command(mc, "item replace entity @s hotbar.0 with minecraft:fishing_rod[enchantments={levels:{\"minecraft:luck_of_the_sea\":3,\"minecraft:lure\":3}}]");
                 hud.enable();
+                // Also watch for the second client the test launches, to check PlayerAlert.
+                var alert = (dev.inky.client.module.modules.misc.PlayerAlert) InkyClient.MODULE_MANAGER.getByName("PlayerAlert");
+                alert.radius.setValueRaw(64);
+                alert.chat.setValue(true);
+                alert.enable();
             }
             case 180 -> dev.inky.client.util.InventoryUtil.switchToSlot(0);
             case 220 -> {
@@ -96,6 +101,23 @@ public final class ServerFishingTest {
                 log(mc, "open water at the pond middle " + hud.openWaterAt(pond) + " (expected true), at the 1x1 hole "
                     + hud.openWaterAt(hole) + " (expected false); closed-water weights fish/junk/treasure "
                     + closed[0] + "/" + closed[1] + "/" + closed[2] + " (expected 82/4/0)");
+            }
+            // The speed line: clear sky, then rain, then a roof over the bobber.
+            case 340 -> {
+                BlockPos pond = new BlockPos(base.getX() + 7, base.getY() - 1, base.getZ());
+                log(mc, "speed clear sky " + fmt(hud.speedAt(pond)) + " (expected 1.00)");
+                command(mc, "weather rain");
+            }
+            case 420 -> {
+                BlockPos pond = new BlockPos(base.getX() + 7, base.getY() - 1, base.getZ());
+                log(mc, "speed raining " + fmt(hud.speedAt(pond)) + " (expected 1.25)");
+                command(mc, f("setblock %d %d %d minecraft:stone", base.getX() + 7, base.getY() + 4, base.getZ()));
+            }
+            case 480 -> {
+                BlockPos pond = new BlockPos(base.getX() + 7, base.getY() - 1, base.getZ());
+                log(mc, "speed with a roof " + fmt(hud.speedAt(pond)) + " (expected 0.50)");
+                command(mc, f("setblock %d %d %d minecraft:air", base.getX() + 7, base.getY() + 4, base.getZ()));
+                command(mc, "weather clear");
             }
             case 1400 -> {
                 log(mc, "after a minute at the pond: catches " + FishingTracker.catches() + " (expected 1 or more), fish "
@@ -125,6 +147,8 @@ public final class ServerFishingTest {
                 if (p.fishing != null) mc.gameMode.useItem(p, InteractionHand.MAIN_HAND);
             }
             case 2660 -> {
+                var alert = (dev.inky.client.module.modules.misc.PlayerAlert) InkyClient.MODULE_MANAGER.getByName("PlayerAlert");
+                log(mc, "players the alert can see now: " + alert.getInfo() + " (expected 1 while the second client is on)");
                 log(mc, "done");
                 stopped = true;
                 mc.stop();
