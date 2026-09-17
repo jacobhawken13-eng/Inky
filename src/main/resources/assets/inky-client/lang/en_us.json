@@ -4,5 +4,6 @@
   "key.inky-client.addwaypoint": "Add Waypoint",
   "key.inky-client.clipup": "Phase: Clip Up",
   "key.inky-client.clipdown": "Phase: Clip Down",
-  "key.inky-client.rewind": "Rewind"
+  "key.inky-client.rewind": "Rewind",
+  "key.inky-client.worldmap": "Open World Map"
 }

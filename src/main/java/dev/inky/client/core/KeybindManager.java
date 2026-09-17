@@ -27,6 +27,7 @@ public class KeybindManager {
     private KeyMapping clipUpKey;
     private KeyMapping clipDownKey;
     private KeyMapping rewindKey;
+    private KeyMapping mapKey;
 
     public void init() {
         guiKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
@@ -41,6 +42,8 @@ public class KeybindManager {
             "key.inky-client.clipdown", GLFW.GLFW_KEY_PAGE_DOWN, KeyMapping.Category.MISC));
         rewindKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key.inky-client.rewind", GLFW.GLFW_KEY_UNKNOWN, KeyMapping.Category.MISC));
+        mapKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+            "key.inky-client.worldmap", GLFW.GLFW_KEY_M, KeyMapping.Category.MISC));
     }
 
     /** Called once per client tick. */
@@ -64,6 +67,9 @@ public class KeybindManager {
             if (client.gui.screen() != null) continue;
             var wp = dev.inky.client.core.WaypointManager.INSTANCE.addHere();
             if (wp != null) InkyClient.NOTIFICATIONS.push(wp.name() + " saved", true);
+        }
+        while (mapKey.consumeClick()) {
+            if (client.gui.screen() == null && client.player != null) client.gui.setScreen(new dev.inky.client.ui.MapScreen());
         }
         while (hudKey.consumeClick()) {
             if (client.gui.screen() == null) client.gui.setScreen(new HudEditorScreen());

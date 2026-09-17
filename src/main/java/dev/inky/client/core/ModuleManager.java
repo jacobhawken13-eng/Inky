@@ -119,6 +119,7 @@ public class ModuleManager {
         register(new Search());
         register(new Waypoints());
         register(new PortalPreview());
+        register(new WorldMap());
         register(new Zoom());
 
         // --- Player ---
