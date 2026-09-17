@@ -96,6 +96,7 @@ public class ModuleManager {
         register(new Parkour());
         register(new CeilingSprint());
         register(new GhostBridge());
+        register(new Rewind());
         register(new AntiVoid());
         register(new Spider());
         register(new Sprint());
@@ -117,6 +118,7 @@ public class ModuleManager {
         register(new XRay());
         register(new Search());
         register(new Waypoints());
+        register(new PortalPreview());
         register(new Zoom());
 
         // --- Player ---

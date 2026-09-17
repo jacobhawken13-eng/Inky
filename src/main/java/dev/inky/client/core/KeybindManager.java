@@ -26,6 +26,7 @@ public class KeybindManager {
     private KeyMapping waypointKey;
     private KeyMapping clipUpKey;
     private KeyMapping clipDownKey;
+    private KeyMapping rewindKey;
 
     public void init() {
         guiKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
@@ -38,6 +39,8 @@ public class KeybindManager {
             "key.inky-client.clipup", GLFW.GLFW_KEY_PAGE_UP, KeyMapping.Category.MISC));
         clipDownKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key.inky-client.clipdown", GLFW.GLFW_KEY_PAGE_DOWN, KeyMapping.Category.MISC));
+        rewindKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+            "key.inky-client.rewind", GLFW.GLFW_KEY_UNKNOWN, KeyMapping.Category.MISC));
     }
 
     /** Called once per client tick. */
@@ -50,6 +53,12 @@ public class KeybindManager {
         }
         while (clipDownKey.consumeClick()) {
             if (client.gui.screen() == null) dev.inky.client.module.modules.movement.Phase.INSTANCE.clipDown();
+        }
+        while (rewindKey.consumeClick()) {
+            var rewind = dev.inky.client.module.modules.movement.Rewind.INSTANCE;
+            if (client.gui.screen() != null || rewind == null) continue;
+            if (!rewind.isEnabled()) InkyClient.NOTIFICATIONS.push("Turn on Rewind first, so it can record your path", false);
+            else rewind.rewind();
         }
         while (waypointKey.consumeClick()) {
             if (client.gui.screen() != null) continue;

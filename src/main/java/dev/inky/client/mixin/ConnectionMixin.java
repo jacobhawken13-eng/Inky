@@ -39,7 +39,9 @@ public class ConnectionMixin {
 
         boolean landSafely = (NoFall.INSTANCE != null && NoFall.INSTANCE.shouldSpoofGround())
                           || (dev.inky.client.module.modules.movement.Fly.INSTANCE != null
-                              && dev.inky.client.module.modules.movement.Fly.INSTANCE.shouldSpoofGround());
+                              && dev.inky.client.module.modules.movement.Fly.INSTANCE.shouldSpoofGround())
+                          || (dev.inky.client.module.modules.movement.Rewind.INSTANCE != null
+                              && dev.inky.client.module.modules.movement.Rewind.INSTANCE.shouldSpoofGround());
         // AntiHunger sees every movement packet, so it can track which ones go up.
         Boolean hungerFlag = hunger != null ? hunger.groundFlag(move) : null;
         Boolean flag = landSafely ? Boolean.TRUE : hungerFlag;

@@ -46,6 +46,11 @@ public class CommandManager {
             case "waypoint", "wp" -> waypoint(args);
             case "plugins", "pl" -> plugins();
             case "baritone", "b" -> baritone(args, input);
+            case "rewind" -> {
+                var rewind = dev.inky.client.module.modules.movement.Rewind.INSTANCE;
+                if (rewind == null || !rewind.isEnabled()) msg("&cTurn on Rewind first, so it can record your path");
+                else rewind.rewind();
+            }
             case "help"   -> help();
             default       -> msg("&cUnknown command &f" + args[0] + "&c. Try &f.help");
         }
@@ -305,6 +310,7 @@ public class CommandManager {
         msg("&f.search <add|remove|list|clear> [block] [colour] &7- blocks for Search");
         msg("&f.waypoint <add|remove|hide|show|list|clear> [name] &7- waypoints (alias .wp; also the ClickGUI page)");
         msg("&f.plugins &7- list server plugins");
+        msg("&f.rewind &7- retrace your path back to before your last fall (Rewind module)");
         if (dev.inky.client.baritone.BaritoneBridge.available()) {
             msg("&f.b <stop|goto x [y] z|mine add|remove|list|clear [block]|any Baritone command> &7- Baritone");
         }

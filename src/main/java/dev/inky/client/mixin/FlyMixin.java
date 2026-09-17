@@ -25,6 +25,11 @@ public class FlyMixin {
     @ModifyVariable(method = "move", at = @At("HEAD"), argsOnly = true)
     private Vec3 inky$movement(Vec3 delta) {
         if ((Object) this != Minecraft.getInstance().player) return delta;
+        var rewind = dev.inky.client.module.modules.movement.Rewind.INSTANCE;
+        if (rewind != null) {
+            Vec3 step = rewind.modify(delta);
+            if (step != null) return step;
+        }
         if (Fly.INSTANCE != null) {
             Vec3 fly = Fly.INSTANCE.modify(delta);
             if (fly != null) return fly;
