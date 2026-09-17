@@ -44,6 +44,12 @@ public class Rewind extends Module {
     public final BooleanSetting autoVoid = register(new BooleanSetting("Auto In Void",
         "Rewind by itself when you fall below the bottom of the world", true));
 
+    public enum AutoFall { OFF, LETHAL, ANY_DAMAGE }
+
+    public final EnumSetting<AutoFall> autoFall = register(new EnumSetting<>("Auto On Fall",
+        "Rewind by itself just before you hit the ground. Lethal: only when the landing would kill you. Any Damage: whenever it would hurt",
+        AutoFall.LETHAL));
+
     private static final int MAX_TICKS = 20 * 20;
     private static final double KICK_DIP = 0.05;
 
@@ -51,7 +57,7 @@ public class Rewind extends Module {
 
     private final List<Point> trail = new ArrayList<>();
     private List<Vec3> path;
-    private int pathIndex, targetIndex, replayTicks, stuckTicks, ticks;
+    private int pathIndex, targetIndex, replayTicks, stuckTicks, ticks, upwardSteps;
     private Vec3 lastPos;
 
     /** Rewinds started since launch; read by the server test. */
@@ -92,9 +98,14 @@ public class Rewind extends Module {
         return path != null;
     }
 
-    /** True while packets should be marked on the ground, so no fall distance builds up during a rewind. */
+    /**
+     * True while packets should be marked on the ground, so no fall distance builds up during a rewind.
+     * Not before the replay has sent one upward move: the server charges its stored fall distance on
+     * the first packet marked on the ground, and only an upward move clears it without damage, so a
+     * rewind started mid-fall would otherwise land the whole fall at once.
+     */
     public boolean shouldSpoofGround() {
-        return isEnabled() && replaying();
+        return isEnabled() && replaying() && upwardSteps >= 2;
     }
 
     // -- Recording ------------------------------------------------------------------------
@@ -117,18 +128,69 @@ public class Rewind extends Module {
         }
         if (record) trail.add(new Point(pos, p.onGround(), ticks));
 
-        if (autoVoid.get() && p.getY() < mc.level.getMinY() - 2 && p.getDeltaMovement().y < 0) rewind();
+        if (autoVoid.get() && p.getY() < mc.level.getMinY() - 2 && p.getDeltaMovement().y < 0) rewind(true);
+        else if (autoFall.getValue() != AutoFall.OFF && landingHurts(p)) rewind(true);
+    }
+
+    /**
+     * True when the player is falling, the ground is close enough to be hit next tick, and the
+     * landing would do damage (or kill, in Lethal mode). Armor and effects that cut damage are
+     * ignored, so it errs toward rewinding.
+     */
+    private boolean landingHurts(LocalPlayer p) {
+        double vy = p.getDeltaMovement().y;
+        if (p.onGround() || vy >= -0.2 || p.isFallFlying() || p.getAbilities().flying || p.isPassenger()
+            || p.isInWater() || p.onClimbable()
+            || p.hasEffect(net.minecraft.world.effect.MobEffects.SLOW_FALLING)) return false;
+
+        // How far down the ground is, looking no further than the next tick's move.
+        double reach = -vy + 1.5;
+        var box = p.getBoundingBox();
+        double drop = -1;
+        for (double d = 0.1; d <= reach; d += 0.1) {
+            var moved = box.move(0, -d, 0);
+            if (mc.level.containsAnyLiquid(moved)) return false; // landing in water or lava hurts nothing (from falling)
+            if (!mc.level.noCollision(p, moved)) { drop = d; break; }
+        }
+        if (drop < 0) return false;
+
+        // The fall so far: the client's counter, or the height since the last ground point we recorded.
+        double fallen = p.fallDistance;
+        for (int i = trail.size() - 1; i >= 0; i--) {
+            if (trail.get(i).onGround()) { fallen = Math.max(fallen, trail.get(i).pos().y - p.getY()); break; }
+        }
+        double total = fallen + drop;
+        double power = total - p.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.SAFE_FALL_DISTANCE);
+        int damage = (int) Math.floor(power
+            * p.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.FALL_DAMAGE_MULTIPLIER));
+        if (damage <= 0) return false;
+        if (autoFall.getValue() == AutoFall.ANY_DAMAGE) return true;
+        return damage >= p.getHealth() + p.getAbsorptionAmount();
     }
 
     // -- Starting -------------------------------------------------------------------------
 
     /** Starts a rewind. Returns false, with a notification saying why, when there is nothing to go back to. */
     public boolean rewind() {
+        return rewind(false);
+    }
+
+    /** @param fromFall started automatically mid-fall: always goes back to before this fall, whatever Rewind To says */
+    private boolean rewind(boolean fromFall) {
         LocalPlayer p = mc.player;
         if (!isEnabled() || p == null || replaying()) return false;
         if (p.isPassenger() || p.isFallFlying()) {
             note("Rewind: not while riding or gliding");
             return false;
+        }
+        if (fromFall) {
+            // Back to the last ground point before this fall, however short the drop is so far.
+            int index = -1;
+            for (int i = trail.size() - 1; i >= 0; i--) {
+                if (trail.get(i).onGround()) { index = supportedAtOrBefore(i); break; }
+            }
+            if (index < 0) return false; // quietly: this is checked every tick while falling
+            return start(p, index);
         }
         int index = target.getValue() == Target.LAST_FALL ? lastFallStart() : timeTarget();
         if (index < 0) {
@@ -137,12 +199,17 @@ public class Rewind extends Module {
                 : "Rewind: nothing recorded that long ago");
             return false;
         }
+        return start(p, index);
+    }
+
+    private boolean start(LocalPlayer p, int index) {
         List<Vec3> points = new ArrayList<>();
         for (int i = trail.size() - 1; i >= index; i--) points.add(trail.get(i).pos());
         path = points;
         pathIndex = 0;
         targetIndex = index;
         replayTicks = 0;
+        upwardSteps = 0;
         stuckTicks = 0;
         lastPos = p.position();
         debugRewinds++;
@@ -239,6 +306,7 @@ public class Rewind extends Module {
         // Keep the engine's velocity in step, so gravity and drag do not build up during the replay.
         p.setDeltaMovement(step);
         p.fallDistance = 0;
+        if (step.y > 1e-3) upwardSteps++;
         return step;
     }
 

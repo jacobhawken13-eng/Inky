@@ -55,9 +55,9 @@ public final class ServerRewindTest {
             case 100 -> {
                 base = p.blockPosition();
                 int x = base.getX(), y = base.getY(), z = base.getZ();
-                command(mc, "effect give @s minecraft:resistance infinite 4 true");
-                command(mc, f("fill %d %d %d %d %d %d minecraft:stone", x - 2, y + 19, z - 2, x + 2, y + 19, z + 2));
-                command(mc, f("tp @s %d.5 %d %d.5 -90 0", x, y + 20, z));
+
+                command(mc, f("fill %d %d %d %d %d %d minecraft:stone", x - 2, y + 29, z - 2, x + 2, y + 29, z + 2));
+                command(mc, f("tp @s %d.5 %d %d.5 -90 0", x, y + 30, z));
             }
             case 140 -> {
                 rewind.target.setValue(Rewind.Target.LAST_FALL);
@@ -68,9 +68,9 @@ public final class ServerRewindTest {
             case 180 -> AutoWalk.INSTANCE.enable();
             case 260 -> {
                 AutoWalk.INSTANCE.disable();
-                log(mc, "walked off: fell " + fmt(topY - p.getY()) + " blocks (expected about 20), on ground " + p.onGround());
+                log(mc, "walked off: dropped " + fmt(topY - p.getY()) + " blocks (expected about 0: caught before landing), on ground " + p.onGround());
             }
-            case 300 -> log(mc, "rewind started " + rewind.rewind());
+            case 300 -> log(mc, "auto rewinds so far " + Rewind.debugRewinds + " (expected 1), dead " + p.isDeadOrDying());
             case 520 -> log(mc, "after the rewind: height above the tower top " + fmt(p.getY() - topY)
                 + " (expected about 0), on ground " + p.onGround() + ", still rewinding " + rewind.replaying());
             case 600 -> log(mc, "4 s later the server kept it: height above the tower top " + fmt(p.getY() - topY)
@@ -81,7 +81,8 @@ public final class ServerRewindTest {
                 mc.stop();
             }
             default -> {
-                if (ticks > 290 && ticks < 360 && ticks % 10 == 0) log(mc, "tick " + ticks + ": " + rewind.debugState());
+                if (Rewind.debugRewinds > 0 && AutoWalk.INSTANCE.isEnabled()) AutoWalk.INSTANCE.disable();
+                if (ticks > 180 && ticks < 300 && ticks % 10 == 0) log(mc, "tick " + ticks + ": " + rewind.debugState());
             }
         }
     }
