@@ -27,8 +27,17 @@ public class WorldMap extends Module {
 
     public final BooleanSetting showPlayers = register(new BooleanSetting("Show Players",
         "Show other players you can see on the map", true));
+    public final BooleanSetting showTrails = register(new BooleanSetting("Player Trails",
+        "Draw the path each player took while you could see them", true));
+    public final dev.inky.client.core.setting.NumberSetting<Integer> rememberMinutes = register(
+        new dev.inky.client.core.setting.NumberSetting<>("Remember Players",
+            "How long a player stays on the map after leaving your range, in minutes, at their last known spot", 30, 1, 240));
     public final BooleanSetting showWaypoints = register(new BooleanSetting("Show Waypoints",
         "Show your waypoints and deaths on the map", true));
+    public final BooleanSetting showOres = register(new BooleanSetting("Show Ores",
+        "Show the valuable blocks XRay has remembered (XRay's Ore Memory)", true));
+    public final BooleanSetting showPortals = register(new BooleanSetting("Show Portals",
+        "Show nether portals PortalPreview has remembered", true));
 
     private static final int CHUNKS_PER_TICK = 6;
 
@@ -74,6 +83,8 @@ public class WorldMap extends Module {
         if (mc.player == null || mc.level == null) return;
         MapStore map = store();
         ticks++;
+        dev.inky.client.core.map.PlayerTracker.INSTANCE.tick(mc);
+        dev.inky.client.core.map.OreMemory.INSTANCE.sync();
 
         int pcx = mc.player.getBlockX() >> 4, pcz = mc.player.getBlockZ() >> 4;
 

@@ -51,12 +51,54 @@ public final class MapStore {
 
     private final Path dir;
     private final Long2ObjectOpenHashMap<Region> regions = new Long2ObjectOpenHashMap<>();
-    /** Regions known to have no file and nothing recorded yet. */
-    private final LongOpenHashSet absent = new LongOpenHashSet();
+
+    /** Regions with a saved file, listed once so far-out views never probe the disk for nothing. */
+    private final LongOpenHashSet onDisk = new LongOpenHashSet();
+
+    /** Saved colours still being written, so a region reloaded meanwhile reads these rather than the old file. */
+    private final java.util.concurrent.ConcurrentHashMap<Long, byte[]> pending = new java.util.concurrent.ConcurrentHashMap<>();
 
     public MapStore(String worldKey, String dimension) {
         this.dir = FabricLoader.getInstance().getConfigDir().resolve("inky-map")
             .resolve(safe(worldKey)).resolve(safe(dimension));
+        if (Files.isDirectory(dir)) {
+            try (var files = Files.list(dir)) {
+                files.forEach(f -> {
+                    String n = f.getFileName().toString();
+                    if (!n.startsWith("r.") || !n.endsWith(".bin")) return;
+                    String[] parts = n.substring(2, n.length() - 4).split("\\.");
+                    if (parts.length != 2) return;
+                    try {
+                        onDisk.add(key(Integer.parseInt(parts[0]), Integer.parseInt(parts[1])));
+                    } catch (NumberFormatException ignored) {
+                        // not one of ours
+                    }
+                });
+            } catch (IOException e) {
+                InkyClient.LOG.warn("Could not list map folder {}", dir, e);
+            }
+        }
+    }
+
+    /** True when anything is recorded for this region, in memory or on disk. */
+    public boolean has(int rx, int rz) {
+        long k = key(rx, rz);
+        return regions.containsKey(k) || onDisk.contains(k);
+    }
+
+    /** True when the region's colours are in memory, so reading it costs nothing. */
+    public boolean loaded(int rx, int rz) {
+        return regions.containsKey(key(rx, rz));
+    }
+
+    /**
+     * The region's colours for a far-out view: from memory when loaded, otherwise read from disk
+     * without keeping them, so looking at a huge area does not fill memory.
+     */
+    public Region peek(int rx, int rz) {
+        Region r = regions.get(key(rx, rz));
+        if (r != null) return r;
+        return onDisk.contains(key(rx, rz)) ? load(rx, rz) : null;
     }
 
     private static String safe(String s) {
@@ -76,22 +118,26 @@ public final class MapStore {
         long k = key(rx, rz);
         Region r = regions.get(k);
         if (r != null) return r;
-        if (!absent.contains(k)) {
+        if (onDisk.contains(k)) {
             r = load(rx, rz);
             if (r != null) {
                 regions.put(k, r);
                 return r;
             }
-            absent.add(k);
         }
         if (!create) return null;
-        absent.remove(k);
         r = new Region(rx, rz);
         regions.put(k, r);
         return r;
     }
 
     private Region load(int rx, int rz) {
+        byte[] waiting = pending.get(key(rx, rz));
+        if (waiting != null) {
+            Region r = new Region(rx, rz);
+            System.arraycopy(waiting, 0, r.colors, 0, waiting.length);
+            return r;
+        }
         Path f = file(rx, rz);
         if (!Files.isRegularFile(f)) return null;
         try (InputStream in = new GZIPInputStream(Files.newInputStream(f))) {
@@ -130,7 +176,13 @@ public final class MapStore {
             r.dirty = false;
             byte[] copy = r.colors.clone();
             Path f = file(r.rx, r.rz);
-            IO.execute(() -> write(f, copy));
+            long k = key(r.rx, r.rz);
+            onDisk.add(k);
+            pending.put(k, copy);
+            IO.execute(() -> {
+                write(f, copy);
+                pending.remove(k, copy);
+            });
         }
     }
 

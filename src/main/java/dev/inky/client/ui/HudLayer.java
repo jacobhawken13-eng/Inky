@@ -62,6 +62,8 @@ public final class HudLayer {
         if (waypoints != null) waypoints.renderLabels(out);
         var portals = dev.inky.client.module.modules.render.PortalPreview.INSTANCE;
         if (portals != null) portals.renderLabels(out);
+        var xray = dev.inky.client.module.modules.render.XRay.INSTANCE;
+        if (xray != null) xray.renderLabels(out);
         var tracers = dev.inky.client.module.modules.render.Tracers.INSTANCE;
         if (tracers != null) tracers.renderOffscreen(out);
         draw(out);

@@ -1,6 +1,19 @@
 package dev.inky.client.module.modules.render;
 
+import dev.inky.client.InkyClient;
 import dev.inky.client.core.GammaOverride;
+import dev.inky.client.core.WaypointManager;
+import dev.inky.client.core.map.OreMemory;
+import dev.inky.client.core.setting.EnumSetting;
+import dev.inky.client.event.events.TickEvent;
+import dev.inky.client.ui.core.Draw;
+import dev.inky.client.util.WorldToScreen;
+import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import dev.inky.client.core.ModuleManager;
 import dev.inky.client.core.setting.BooleanSetting;
 import dev.inky.client.core.setting.ColorSetting;
@@ -45,6 +58,16 @@ public class XRay extends Module {
     public final BooleanSetting lava       = register(mesh(new BooleanSetting("Lava", "Lava", false)));
     public final BooleanSetting glowstone  = register(mesh(new BooleanSetting("Glowstone", "Glowstone", false)));
     public final BooleanSetting exposedOnly = register(mesh(new BooleanSetting("Exposed Only", "Only blocks touching air", false)));
+
+    public enum AntiXray { AUTO, OFF }
+
+    public final EnumSetting<AntiXray> antiXray = register(new EnumSetting<>("Anti-XRay Check",
+        "Auto: spot servers that fake or hide ores (Paper anti-xray) and then only show ores touching air, the real ones",
+        AntiXray.AUTO));
+    public final BooleanSetting oreMemory = register(new BooleanSetting("Ore Memory",
+        "Remember valuable blocks in every chunk you load, even after you leave, and show them on the World Map", true));
+    public final BooleanSetting veinLabels = register(new BooleanSetting("Vein Labels",
+        "One label per vein of valuable ore: what it is, how many, how far", true));
 
     public final BooleanSetting fullbright = register(new BooleanSetting("Fullbright", "Max brightness while active", true));
     public final BooleanSetting outline    = register(new BooleanSetting("Outline", "Box each block in its colour", true));
@@ -96,9 +119,220 @@ public class XRay extends Module {
         releaseBrightness();
         reload();
         outlineCache.clear();
+        veins = List.of();
+        OreMemory.INSTANCE.save();
     }
 
-    @Override public void onWorldChanged() { outlineCache.clear(); lastScan = 0; }
+    @Override
+    public void onWorldChanged() {
+        outlineCache.clear();
+        lastScan = 0;
+        scannedChunks.clear();
+        OreMemory.INSTANCE.save();
+    }
+
+    // -- Chunk scan: ore memory and the anti-xray check -----------------------------------
+
+    /** What the server's anti-xray is doing, as far as we can tell. */
+    public enum Verdict { UNKNOWN, NONE, FAKE_ORES, HIDDEN_ORES }
+
+    private static final int VERDICT_CHUNKS = 12;
+    private static final int CHUNKS_PER_TICK = 2;
+
+    private final LongOpenHashSet scannedChunks = new LongOpenHashSet();
+    private String verdictKey = "";
+    private Verdict verdict = Verdict.UNKNOWN;
+    private int sampleChunks, hiddenRare, hiddenAny, exposedAny;
+    private int scanTicks;
+
+    public Verdict verdict() { return verdict; }
+
+    /** Starts the anti-xray check over; used by the server test. */
+    public void debugResetVerdict() {
+        setVerdict(Verdict.UNKNOWN, false);
+        sampleChunks = hiddenRare = hiddenAny = exposedAny = 0;
+        scannedChunks.clear();
+    }
+
+    public void onEvent(TickEvent event) {
+        if (mc.player == null || mc.level == null) return;
+        String key = WaypointManager.worldKey() + "|" + WaypointManager.dimension();
+        if (!key.equals(verdictKey)) {
+            // Each world and dimension gets its own verdict; the Nether has its own anti-xray settings.
+            verdictKey = key;
+            setVerdict(Verdict.UNKNOWN, false);
+            sampleChunks = hiddenRare = hiddenAny = exposedAny = 0;
+            scannedChunks.clear();
+        }
+        OreMemory.INSTANCE.sync();
+        scanTicks++;
+
+        int pcx = mc.player.getBlockX() >> 4, pcz = mc.player.getBlockZ() >> 4;
+        if (scanTicks % 40 == 0) {
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) scanChunk(pcx + dx, pcz + dz);
+        }
+        int radius = mc.options.renderDistance().get() + 1;
+        int budget = CHUNKS_PER_TICK;
+        outer:
+        for (int r = 0; r <= radius; r++) {
+            for (int dx = -r; dx <= r; dx++) {
+                for (int dz = -r; dz <= r; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != r) continue;
+                    long k = ((long) (pcx + dx) << 32) | ((pcz + dz) & 0xFFFFFFFFL);
+                    if (scannedChunks.contains(k)) continue;
+                    if (scanChunk(pcx + dx, pcz + dz)) {
+                        scannedChunks.add(k);
+                        if (--budget == 0) break outer;
+                    }
+                }
+            }
+        }
+        if (scanTicks % 100 == 0) {
+            scannedChunks.removeIf(k -> mc.level.getChunkSource()
+                .getChunk((int) (k >> 32), (int) k, net.minecraft.world.level.chunk.status.ChunkStatus.FULL, false) == null);
+        }
+        if (scanTicks % 1200 == 0) OreMemory.INSTANCE.save();
+    }
+
+    /** Looks through one loaded chunk. Returns false when it is not loaded. */
+    private boolean scanChunk(int cx, int cz) {
+        LevelChunk chunk = mc.level.getChunkSource().getChunk(cx, cz, net.minecraft.world.level.chunk.status.ChunkStatus.FULL, false);
+        if (chunk == null || chunk.isEmpty()) return false;
+
+        Long2ByteOpenHashMap found = new Long2ByteOpenHashMap();
+        int rare = 0, hidden = 0, exposed = 0;
+        LevelChunkSection[] sections = chunk.getSections();
+        int bottomY = chunk.getMinY();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int si = 0; si < sections.length; si++) {
+            LevelChunkSection section = sections[si];
+            if (section == null || section.hasOnlyAir()) continue;
+            if (!section.maybeHas(s -> OreMemory.of(s.getBlock()) != null)) continue;
+            int secY = bottomY + si * 16;
+            for (int y = 0; y < 16; y++) {
+                for (int z = 0; z < 16; z++) {
+                    for (int x = 0; x < 16; x++) {
+                        OreMemory.Ore ore = OreMemory.of(section.getBlockState(x, y, z).getBlock());
+                        if (ore == null) continue;
+                        pos.set((cx << 4) + x, secY + y, (cz << 4) + z);
+                        boolean open = isExposed(pos);
+                        boolean ground = ore != OreMemory.Ore.CONTAINER && ore != OreMemory.Ore.SPAWNER
+                            && ore != OreMemory.Ore.SUSPICIOUS && ore != OreMemory.Ore.AMETHYST;
+                        if (ground) {
+                            if (open) exposed++;
+                            else {
+                                hidden++;
+                                if (ore == OreMemory.Ore.DIAMOND || ore == OreMemory.Ore.DEBRIS) rare++;
+                            }
+                        }
+                        // Fake ores are never touching air, so on such a server only the exposed ones count.
+                        if (OreMemory.remembered(ore) && (!exposedOnly() || open || !ground)) found.put(pos.asLong(), (byte) ore.ordinal());
+                    }
+                }
+            }
+        }
+
+        if (verdict == Verdict.UNKNOWN) {
+            sampleChunks++;
+            hiddenRare += rare;
+            hiddenAny += hidden;
+            exposedAny += exposed;
+            if (sampleChunks >= VERDICT_CHUNKS) decide();
+            return true; // nothing is remembered until we know whether the server fakes ores
+        }
+        if (oreMemory.get()) OreMemory.INSTANCE.replaceChunk(cx, cz, found);
+        return true;
+    }
+
+    private void decide() {
+        Verdict v;
+        // Vanilla buries about 5 to 30 diamonds and debris per chunk; fake-ore anti-xray buries thousands.
+        if (hiddenRare / (double) sampleChunks > 150) v = Verdict.FAKE_ORES;
+        else if (hiddenAny == 0 && exposedAny >= 5) v = Verdict.HIDDEN_ORES;         // ores only ever next to air
+        else v = Verdict.NONE;
+        InkyClient.LOG.info("XRay anti-xray check: {} ({} chunks, {} buried diamond/debris, {} buried ores, {} exposed ores)",
+            v, sampleChunks, hiddenRare, hiddenAny, exposedAny);
+        setVerdict(v, true);
+        scannedChunks.clear(); // look again, now remembering what counts
+    }
+
+    private void setVerdict(Verdict v, boolean announce) {
+        boolean wasForced = exposedOnly();
+        verdict = v;
+        if (announce && antiXray.getValue() == AntiXray.AUTO) {
+            if (v == Verdict.FAKE_ORES) {
+                InkyClient.NOTIFICATIONS.push("XRay: this server fills the ground with fake ores. Showing only ores touching air, which are real", false);
+            } else if (v == Verdict.HIDDEN_ORES) {
+                InkyClient.NOTIFICATIONS.push("XRay: this server hides buried ores. Only ores touching air can be seen", false);
+            }
+        }
+        if (wasForced != exposedOnly() && isEnabled()) {
+            reload();
+            lastScan = 0;
+        }
+    }
+
+    // -- Vein labels ----------------------------------------------------------------------
+
+    private record Vein(OreMemory.Ore ore, int count, double x, double y, double z) {}
+
+    private List<Vein> veins = List.of();
+
+    /** Groups the outlined blocks into veins of touching blocks. */
+    private void buildVeins() {
+        Map<Long, OreMemory.Ore> byPos = new java.util.HashMap<>();
+        for (BlockPos p : outlineCache) {
+            OreMemory.Ore ore = OreMemory.of(mc.level.getBlockState(p).getBlock());
+            if (ore != null && ore.valuable()) byPos.put(p.asLong(), ore);
+        }
+        List<Vein> out = new ArrayList<>();
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        java.util.ArrayDeque<Long> queue = new java.util.ArrayDeque<>();
+        for (Map.Entry<Long, OreMemory.Ore> start : byPos.entrySet()) {
+            if (!seen.add(start.getKey())) continue;
+            OreMemory.Ore ore = start.getValue();
+            queue.add(start.getKey());
+            int n = 0;
+            double sx = 0, sy = 0, sz = 0;
+            while (!queue.isEmpty()) {
+                long p = queue.poll();
+                n++;
+                sx += BlockPos.getX(p) + 0.5;
+                sy += BlockPos.getY(p) + 0.5;
+                sz += BlockPos.getZ(p) + 0.5;
+                for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) {
+                    long q = BlockPos.offset(p, dx, dy, dz);
+                    if (byPos.get(q) == ore && seen.add(q)) queue.add(q);
+                }
+            }
+            out.add(new Vein(ore, n, sx / n, sy / n, sz / n));
+        }
+        veins = out;
+    }
+
+    /** Draws the vein labels; called from the HUD layer. */
+    public void renderLabels(GuiGraphicsExtractor g) {
+        if (!isEnabled() || !veinLabels.get() || veins.isEmpty() || mc.player == null || !WorldToScreen.begin()) return;
+        Vec3 eye = mc.player.getEyePosition();
+        List<Vein> sorted = new ArrayList<>(veins);
+        sorted.sort(java.util.Comparator.comparingDouble(v -> eye.distanceToSqr(v.x(), v.y(), v.z())));
+        Font font = mc.font;
+        Draw.setUiScale(1f);
+        int shown = 0;
+        for (Vein v : sorted) {
+            if (shown >= 12) break;
+            WorldToScreen.Point pt = WorldToScreen.project(v.x(), v.y() + 0.9, v.z());
+            if (pt == null) continue;
+            double dist = Math.sqrt(eye.distanceToSqr(v.x(), v.y(), v.z()));
+            String text = v.ore().label + (v.count() > 1 ? " ×" + v.count() : "") + "  " + Math.round(dist) + "m";
+            int w = Draw.width(font, text) + 8;
+            int x = Math.round(pt.x() - w / 2f), y = Math.round(pt.y() - 12);
+            Draw.round(g, x, y, w, 12, 3, 0xD0101016);
+            Draw.fill(g, x, y + 11, x + w, y + 12, v.ore().color);
+            Draw.str(g, font, text, x + 4, y + 2, v.ore().color);
+            shown++;
+        }
+    }
 
     @Override
     protected void onSettingChanged() { if (isEnabled()) applyBrightness(); }
@@ -126,9 +360,10 @@ public class XRay extends Module {
         if (now - lastScan > 1000) {
             outlineCache.clear();
             for (BlockPos p : BlockScanner.scan(outlineRange.asInt(), b -> colourFor(b) != null)) {
-                if (!exposedOnly.get() || isExposed(p)) outlineCache.add(p);
+                if (!exposedOnly() || isExposed(p)) outlineCache.add(p);
             }
             lastScan = now;
+            buildVeins();
         }
         if (outlineCache.isEmpty()) return;
 
@@ -147,7 +382,8 @@ public class XRay extends Module {
 
     private boolean isExposed(BlockPos pos) {
         for (Direction d : Direction.values()) {
-            if (mc.level.getBlockState(pos.relative(d)).isAir()) return true;
+            var s = mc.level.getBlockState(pos.relative(d));
+            if (s.isAir() || !s.getFluidState().isEmpty()) return true;
         }
         return false;
     }
@@ -157,7 +393,10 @@ public class XRay extends Module {
         return ALWAYS_VISIBLE.contains(block) || colourFor(block) != null;
     }
 
-    public boolean exposedOnly() { return exposedOnly.get(); }
+    /** Exposed Only is on, or the server was caught faking or hiding ores. */
+    public boolean exposedOnly() {
+        return exposedOnly.get() || (antiXray.getValue() == AntiXray.AUTO && (verdict == Verdict.FAKE_ORES || verdict == Verdict.HIDDEN_ORES));
+    }
 
     /** The colour setting for a revealed block, or null when the block should be hidden. */
     private ColorSetting colourFor(Block b) {

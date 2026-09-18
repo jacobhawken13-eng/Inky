@@ -94,6 +94,13 @@ public class PortalPreview extends Module {
         return WaypointManager.worldKey() + "|" + dimension;
     }
 
+    /** Portal blocks remembered in a dimension of the current world; empty when none. Do not modify. */
+    public LongOpenHashSet portalsIn(String dimension) {
+        load();
+        LongOpenHashSet set = known.get(keyFor(dimension));
+        return set == null ? new LongOpenHashSet() : set;
+    }
+
     public int knownCount(String dimension) {
         LongOpenHashSet set = known.get(keyFor(dimension));
         return set == null ? 0 : set.size();
