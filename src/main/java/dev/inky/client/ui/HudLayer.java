@@ -55,6 +55,10 @@ public final class HudLayer {
         Minecraft mc = Minecraft.getInstance();
         if (mc.gui.hud.isHidden()) return;
         if (mc.gui.screen() instanceof ClickGuiScreen || mc.gui.screen() instanceof HudEditorScreen) return;
+        // The overlay sits above the whole game window, so with an inventory or chest open the HUD
+        // drawn into it would cover that screen; in the normal game the screen covers the HUD.
+        if (dev.inky.client.module.modules.misc.StreamProof.active()
+                && dev.inky.client.core.streamproof.StreamProofOverlay.screenCovers()) return;
         GuiGraphicsExtractor out = dev.inky.client.core.streamproof.StreamProofOverlay.redirect(g, 0, 0);
         var nametags = dev.inky.client.module.modules.render.Nametags.INSTANCE;
         if (nametags != null) nametags.renderTags(out);
@@ -64,6 +68,10 @@ public final class HudLayer {
         if (portals != null) portals.renderLabels(out);
         var xray = dev.inky.client.module.modules.render.XRay.INSTANCE;
         if (xray != null) xray.renderLabels(out);
+        var items = dev.inky.client.module.modules.render.ItemESP.INSTANCE;
+        if (items != null) items.renderLabels(out);
+        var logouts = dev.inky.client.module.modules.render.LogoutSpots.INSTANCE;
+        if (logouts != null) logouts.renderLabels(out);
         var tracers = dev.inky.client.module.modules.render.Tracers.INSTANCE;
         if (tracers != null) tracers.renderOffscreen(out);
         draw(out);

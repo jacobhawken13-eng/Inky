@@ -93,6 +93,55 @@ public final class StreamProofOverlay {
                 .build());
     }
 
+    /** Erases the overlay where the hand is; see {@code hand_mask.fsh}. */
+    private static final class HandMask {
+        static final RenderPipeline PIPELINE = RenderPipelines.register(
+            RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
+                .withLocation(Identifier.fromNamespaceAndPath("inky-client", "pipeline/stream_hand_mask"))
+                .withVertexShader("core/screenquad")
+                .withFragmentShader(Identifier.fromNamespaceAndPath("inky-client", "core/hand_mask"))
+                .withBindGroupLayout(BindGroupLayouts.IN_SAMPLER)
+                .withColorTargetState(new ColorTargetState(new BlendFunction(
+                    BlendFactor.ZERO, BlendFactor.ONE_MINUS_SRC_ALPHA, BlendFactor.ZERO, BlendFactor.ONE_MINUS_SRC_ALPHA)))
+                .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
+                .build());
+    }
+
+    /**
+     * True while a game screen is open over the world: an inventory, a chest, a menu. The overlay
+     * sits above the whole game window, so world visuals and the HUD drawn into it would show on
+     * top of that screen; in the normal game the screen covers them. Chat covers nothing, and the
+     * client's own screens draw into the overlay themselves.
+     */
+    public static boolean screenCovers() {
+        var screen = Minecraft.getInstance().gui.screen();
+        return screen != null && !(screen instanceof net.minecraft.client.gui.screens.ChatScreen)
+            && !screen.getClass().getName().startsWith("dev.inky.client.");
+    }
+
+    /**
+     * Called right after the world and your hand are drawn, while the depth buffer still holds
+     * the hand: erases the overlay's world visuals wherever the hand is, or all of them while a
+     * screen covers the world.
+     */
+    public static void afterLevel() {
+        if (!frameActive || !worldUsed || target == null || target.getColorTextureView() == null) return;
+        if (screenCovers()) {
+            RenderSystem.getDevice().createCommandEncoder().clearColorTexture(target.getColorTexture(), CLEAR);
+            worldUsed = false;
+            return;
+        }
+        RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+        if (main.getDepthTextureView() == null || main.width != target.width || main.height != target.height) return;
+        try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+                () -> "Inky StreamProof hand mask", target.getColorTextureView(), Optional.empty(), null, OptionalDouble.empty())) {
+            pass.setPipeline(HandMask.PIPELINE);
+            RenderSystem.bindDefaultUniforms(pass);
+            pass.bindTexture("InSampler", main.getDepthTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            pass.draw(3, 1, 0, 0);
+        }
+    }
+
     /** Logs whenever the reason the overlay is shown or hidden changes. */
     private static void state(String s) {
         if (!s.equals(lastState)) {
@@ -134,8 +183,16 @@ public final class StreamProofOverlay {
 
     /** Asks for the next overlay frame to be saved to {@code screenshots/}, for capture checks. */
     public static void requestDump() {
+        requestDump("streamproof-overlay");
+    }
+
+    /** As {@link #requestDump()}, saved as {@code screenshots/<name>.png}. */
+    public static void requestDump(String name) {
+        dumpName = name;
         dumpRequested = true;
     }
+
+    private static volatile String dumpName = "streamproof-overlay";
 
     private static RenderTarget worldTarget() {
         if (!frameActive || target == null) return null; // OutputTarget falls back to the main target
@@ -313,7 +370,7 @@ public final class StreamProofOverlay {
                     img.setRGB(xx, h - 1 - yy, Math.min(255, r + bg) << 16 | Math.min(255, g + bg) << 8 | Math.min(255, b + bg));
                 }
             }
-            File out = new File(Minecraft.getInstance().gameDirectory, "screenshots/streamproof-overlay.png");
+            File out = new File(Minecraft.getInstance().gameDirectory, "screenshots/" + dumpName + ".png");
             out.getParentFile().mkdirs();
             ImageIO.write(img, "png", out);
             InkyClient.LOG.info("[capture] overlay saved to {} ({} visible pixels)", out.getName(), nonClear);
