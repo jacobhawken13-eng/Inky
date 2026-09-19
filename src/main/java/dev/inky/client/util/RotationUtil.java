@@ -32,6 +32,23 @@ public final class RotationUtil {
         return getRotations(self.getEyePosition(), target.getEyePosition());
     }
 
+    /**
+     * Rotations to where {@code target} will be in {@code ticks} ticks, at the point of its
+     * predicted box nearest your eyes (pulled a little inside it), so the look still lands on the
+     * box when the attack arrives. Falls back to its eyes until its movement has been seen.
+     */
+    public static float[] getPredictedRotations(Entity self, Entity target, int ticks) {
+        var tracker = dev.inky.client.core.predict.MotionTracker.INSTANCE;
+        if (ticks <= 0 || !tracker.tracked(target)) return getEntityRotations(self, target);
+        var box = tracker.predictBox(target, ticks);
+        double inset = Math.min(0.1, Math.min(box.getXsize(), box.getYsize()) / 4);
+        box = box.deflate(inset);
+        Vec3 eye = self.getEyePosition();
+        if (box.contains(eye)) return getRotations(eye, box.getCenter());
+        Vec3 aim = new Vec3(Mth.clamp(eye.x, box.minX, box.maxX), Mth.clamp(eye.y, box.minY, box.maxY), Mth.clamp(eye.z, box.minZ, box.maxZ));
+        return getRotations(eye, aim);
+    }
+
     /** Steps toward a target angle by at most {@code speed} degrees. */
     public static float smoothRotation(float current, float target, float speed) {
         float diff = Mth.wrapDegrees(target - current);

@@ -4,11 +4,13 @@ import dev.inky.client.core.FriendManager;
 import dev.inky.client.core.ModuleManager;
 import dev.inky.client.core.setting.BooleanSetting;
 import dev.inky.client.core.setting.ColorSetting;
+import dev.inky.client.core.setting.EnumSetting;
 import dev.inky.client.event.events.RenderWorldEvent;
 import dev.inky.client.module.Category;
 import dev.inky.client.module.Module;
 import dev.inky.client.module.modules.misc.StreamProof;
 import dev.inky.client.util.RenderUtil;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -33,6 +35,15 @@ public class Chams extends Module {
 
     public static Chams INSTANCE;
 
+    /**
+     * How the outline is drawn. Vanilla is the game's own thin line; the others replace the
+     * shader chain that turns the outline mask into the line (see LevelRendererGlowMixin).
+     */
+    public enum Style { VANILLA, THICK, GLOW, GLOW_FILL }
+
+    public final EnumSetting<Style> style = register(new EnumSetting<>("Style",
+        "Vanilla: the game's thin line. Thick: a bold solid outline. Glow: a soft halo. Glow Fill: a halo and a tinted body. Also used by ChestESP's Glow",
+        Style.GLOW));
     public final BooleanSetting players = register(new BooleanSetting("Players", "Outline players", true));
     public final BooleanSetting mobs    = register(new BooleanSetting("Mobs", "Outline other living entities", true));
 
@@ -57,6 +68,27 @@ public class Chams extends Module {
         if (!(entity instanceof LivingEntity living) || !living.isAlive()) return false;
         return entity instanceof Player ? players.get() : mobs.get();
     }
+
+    /**
+     * The shader chain for the outline in the chosen style, or null for the game's own. Applies
+     * while Chams or ChestESP's Glow is outlining something; it restyles the Glowing effect too.
+     */
+    public static Identifier glowChain() {
+        Chams chams = INSTANCE;
+        if (chams == null || StreamProof.active()) return null;
+        boolean chests = ChestESP.INSTANCE != null && ChestESP.INSTANCE.glowing();
+        if (!chams.isEnabled() && !chests) return null;
+        return switch (chams.style.getValue()) {
+            case VANILLA -> null;
+            case THICK -> CHAIN_THICK;
+            case GLOW -> CHAIN_GLOW;
+            case GLOW_FILL -> CHAIN_GLOW_FILL;
+        };
+    }
+
+    private static final Identifier CHAIN_THICK = Identifier.fromNamespaceAndPath("inky-client", "outline");
+    private static final Identifier CHAIN_GLOW = Identifier.fromNamespaceAndPath("inky-client", "glow");
+    private static final Identifier CHAIN_GLOW_FILL = Identifier.fromNamespaceAndPath("inky-client", "glow_fill");
 
     public boolean shouldGlow(Entity entity) {
         return isEnabled() && !StreamProof.active() && wanted(entity);

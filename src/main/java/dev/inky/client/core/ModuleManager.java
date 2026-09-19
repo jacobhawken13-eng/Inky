@@ -110,9 +110,12 @@ public class ModuleManager {
         register(new Fullbright());
         register(new HoleESP());
         register(new ItemESP());
+        register(new LogoutSpots());
+        register(new Prediction());
         register(new Nametags());
         register(new NoRender());
         register(new PortalFinder());
+        register(new StashFinder());
         register(new Tracers());
         register(new Trajectories());
         register(new XRay());
@@ -143,6 +146,7 @@ public class ModuleManager {
         register(new FishingHud());
         register(new FpsHud());
         register(new KeystrokesHud());
+        register(new dev.inky.client.module.modules.hud.Minimap());
         register(new PingHud());
         register(new PotionsHud());
         register(new SessionHud());
@@ -171,6 +175,11 @@ public class ModuleManager {
     }
 
     void register(Module module) {
+        // The name is the key in the config file and for commands, so two modules sharing one
+        // silently overwrite each other's saved settings (the Speed HUD once did this to Speed).
+        if (getByName(module.getName()) != null) {
+            InkyClient.LOG.error("Two modules are named {}; their settings would overwrite each other", module.getName());
+        }
         modules.add(module);
         InkyClient.EVENT_BUS.subscribe(module);
     }

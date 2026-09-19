@@ -157,6 +157,34 @@ public class Search extends Module {
         return BuiltInRegistries.BLOCK.getKey(b).toString();
     }
 
+    /** Colours given to blocks added from the search bar, in turn, so each stands apart. */
+    private static final int[] PICK_COLOURS = {
+        0xFF33E6FF, 0xFFFF6B6B, 0xFF5CE68C, 0xFFFFC857, 0xFFC08BFF, 0xFFFF9F43, 0xFF6BA8FF, 0xFFFF6BD8
+    };
+
+    /** The blocks added by hand, with their colours, in the order they were added. */
+    public Map<Block, Integer> customBlocks() {
+        loadCustom();
+        return java.util.Collections.unmodifiableMap(custom);
+    }
+
+    /** Adds a block from the search bar with the next colour in turn; false when already there. */
+    public boolean addCustom(Block block) {
+        loadCustom();
+        if (block == null || block == Blocks.AIR || custom.containsKey(block)) return false;
+        custom.put(block, PICK_COLOURS[custom.size() % PICK_COLOURS.length]);
+        saveCustom();
+        lastScan = 0;
+        return true;
+    }
+
+    public void removeCustom(Block block) {
+        loadCustom();
+        if (custom.remove(block) == null) return;
+        saveCustom();
+        lastScan = 0;
+    }
+
     /** Adds a block. Returns a chat message with colour codes. */
     public String addCustom(String raw, Integer color) {
         loadCustom();
@@ -211,7 +239,7 @@ public class Search extends Module {
                 if (b != null) custom.put(b, e.getValue().getAsInt());
             }
         } catch (Exception e) {
-            InkyClient.LOG.error("Failed to load search blocks", e);
+            dev.inky.client.core.SafeFiles.keepBroken(FILE, e); // before the next save replaces it
         }
     }
 
@@ -219,7 +247,7 @@ public class Search extends Module {
         JsonObject root = new JsonObject();
         custom.forEach((b, c) -> root.addProperty(idOf(b), c));
         try {
-            Files.writeString(FILE, gson.toJson(root));
+            dev.inky.client.core.SafeFiles.writeString(FILE, gson.toJson(root));
         } catch (Exception e) {
             InkyClient.LOG.error("Failed to save search blocks", e);
         }

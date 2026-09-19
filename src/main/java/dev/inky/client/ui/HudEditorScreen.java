@@ -35,10 +35,50 @@ public class HudEditorScreen extends Screen {
         super(Component.literal("HUD Editor"));
     }
 
+    /** One row of the element list, where it was drawn this frame. */
+    private record Row(HudModule hud, int x, int y, int w, int h) {
+        boolean contains(double mx, double my) { return mx >= x && mx < x + w && my >= y && my < y + h; }
+    }
+    private final List<Row> rows = new ArrayList<>();
+
+    private static final int LIST_W = 120, ROW_H = 14;
+
     private List<HudModule> huds() {
         List<HudModule> list = new ArrayList<>();
-        for (Module m : InkyClient.MODULE_MANAGER.getModules()) if (m instanceof HudModule h && h.isEnabled()) list.add(h);
+        for (HudModule h : allHuds()) if (h.isEnabled()) list.add(h);
         return list;
+    }
+
+    private static List<HudModule> allHuds() {
+        List<HudModule> list = new ArrayList<>();
+        for (Module m : InkyClient.MODULE_MANAGER.getModules()) if (m instanceof HudModule h) list.add(h);
+        return list;
+    }
+
+    /**
+     * Every HUD element with a switch. The editor only places elements that are on, so without
+     * this list an editor with everything off showed nothing at all.
+     */
+    private void drawList(GuiGraphicsExtractor g, Font font, double mx, double my, int vh) {
+        List<HudModule> all = allHuds();
+        int ph = 24 + all.size() * ROW_H + 6;
+        int px = 8, py = Math.max(38, (vh - ph) / 2);
+        ArrayListHud.panel(g, px, py, LIST_W, ph, 8);
+        Draw.str(g, font, "ELEMENTS", px + 10, py + 9, Palette.TEXT_MID, Draw.Face.SM);
+        Draw.strRight(g, font, "click to toggle", px + LIST_W - 10, py + 9, Palette.TEXT_LO);
+        rows.clear();
+        int ry = py + 24;
+        for (HudModule h : all) {
+            Row row = new Row(h, px + 4, ry, LIST_W - 8, ROW_H);
+            rows.add(row);
+            boolean on = h.isEnabled();
+            if (row.contains(mx, my)) Draw.round(g, row.x(), row.y(), row.w(), row.h(), 4, Palette.HOVER);
+            Draw.str(g, font, h.getName(), row.x() + 6, ry + 3, on ? Palette.TEXT_HI : Palette.TEXT_LO);
+            int sx = row.x() + row.w() - 22;
+            Draw.pill(g, sx, ry + 3, 16, 8, on ? Palette.accent : Palette.TRACK);
+            Draw.dot(g, on ? sx + 9 : sx + 1, ry + 4, 6, on ? 0xFFFFFFFF : Palette.KNOB);
+            ry += ROW_H;
+        }
     }
 
     @Override
@@ -72,6 +112,12 @@ public class HudEditorScreen extends Screen {
             ArrayListHud.panel(g, px, 8, pw, 22, 8);
             Draw.str(g, font, title, px + 12, 15, Palette.accent, Draw.Face.BOLD);
             Draw.str(g, font, hint, px + 22 + Draw.width(font, title, Draw.Face.BOLD), 16, Palette.TEXT_MID, Draw.Face.SM);
+
+            drawList(g, font, mx, my, vh);
+            if (huds().isEmpty()) {
+                String empty = "No HUD elements are on. Switch some on in the list to place them.";
+                Draw.str(g, font, empty, (vw - Draw.width(font, empty)) / 2, vh / 2 - 4, Palette.TEXT_MID);
+            }
 
             for (HudModule h : huds()) {
                 try {
@@ -109,6 +155,12 @@ public class HudEditorScreen extends Screen {
         if (event.button() == 0) {
             float s = HudLayer.scale();
             double mx = event.x() / s, my = event.y() / s;
+            for (Row row : rows) {
+                if (!row.contains(mx, my)) continue;
+                row.hud().toggle();
+                InkyClient.CONFIG.save();
+                return true;
+            }
             List<HudModule> huds = huds();
             for (int i = huds.size() - 1; i >= 0; i--) {
                 HudModule h = huds.get(i);

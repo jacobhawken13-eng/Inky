@@ -57,14 +57,9 @@ public class InkyClient implements ClientModInitializer {
         GUI_LAYOUT.load();
         CONFIG.load();
 
-        // One tick hook drives everything, in a deliberate order: modules act, then rotations
-        // flush once, then hotkeys, then any pending config write.
+        // End of the tick: hotkeys, the test harnesses, then any pending config write. Modules run
+        // at the start of the tick instead (below).
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            long perfStart = dev.inky.client.core.Perf.start();
-            dev.inky.client.core.FishingTracker.tick(client);
-            MODULE_MANAGER.tick();
-            dev.inky.client.core.Perf.end(dev.inky.client.core.Perf.TICK, perfStart);
-            ROTATION_MANAGER.flush();
             KEYBIND_MANAGER.tick(client);
             dev.inky.client.core.GammaOverride.tick();
             dev.inky.client.core.PhaseSelfTest.tick(client);
@@ -82,6 +77,12 @@ public class InkyClient implements ClientModInitializer {
             dev.inky.client.core.ServerRewindTest.tick(client);
             dev.inky.client.core.ServerPortalTest.tick(client);
             dev.inky.client.core.ServerMapTest.tick(client);
+            dev.inky.client.core.ServerAntiXrayTest.tick(client);
+            dev.inky.client.core.ServerGrimTest.tick(client);
+            dev.inky.client.core.StreamProofSelfTest.tick(client);
+            dev.inky.client.core.WaypointSelfTest.tick(client);
+            dev.inky.client.core.VisualSelfTest.tick(client);
+            dev.inky.client.core.FeatureSelfTest.tick(client);
             dev.inky.client.core.MovementSelfTest.tick(client);
             CONFIG.flushIfDirty();
             dev.inky.client.core.DebugCapture.tick(client);
@@ -93,8 +94,22 @@ public class InkyClient implements ClientModInitializer {
             boolean inWorld = client.level != null;
             if (inWorld != wasInWorld) {
                 wasInWorld = inWorld;
-                if (!inWorld) MODULE_MANAGER.onWorldChanged();
+                if (!inWorld) {
+                    MODULE_MANAGER.onWorldChanged();
+                    ROTATION_MANAGER.onDisconnect();
+                }
             }
+
+            // Modules act here, where the game handles your own clicks: after the server's packets
+            // (and the replies to its pings) and before this tick's movement packet. At the end of
+            // the tick their attacks and placements came after the movement packet, which
+            // anti-cheats that replay the client flag ("Post"). Rotations they request go out in
+            // this tick's movement packet (RotationManager).
+            long perfStart = dev.inky.client.core.Perf.start();
+            dev.inky.client.core.FishingTracker.tick(client);
+            dev.inky.client.core.predict.MotionTracker.INSTANCE.tick(client); // before the modules predict from it
+            MODULE_MANAGER.tick();
+            dev.inky.client.core.Perf.end(dev.inky.client.core.Perf.TICK, perfStart);
         });
 
         // Launch with -Dinky.mixinAudit=true to force every mixin to apply at startup,

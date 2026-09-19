@@ -52,7 +52,7 @@ public class Nametags extends Module {
 
     /** Vanilla tag text height in blocks (9 font units at 0.025 blocks each), plus its background. */
     private static final float VANILLA_TAG_BLOCKS = 0.26f;
-    private static final int TAG_H = 13, PAD = 4, GAP = 5, ITEM = 12;
+    private static final int TAG_H = 14, PAD = 5, GAP = 5, ITEM = 12;
     private static final EquipmentSlot[] ITEM_SLOTS = {
         EquipmentSlot.MAINHAND, EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET, EquipmentSlot.OFFHAND
     };
@@ -116,8 +116,8 @@ public class Nametags extends Module {
     private void draw(GuiGraphicsExtractor g, Font font, Tag t) {
         Player p = t.player();
         String name = p.getName().getString();
-        float hp = p.getHealth() + p.getAbsorptionAmount();
-        String hpText = String.format(Locale.ROOT, "%.1f", hp);
+        float hp = p.getHealth(), absorb = p.getAbsorptionAmount(), max = Math.max(1f, p.getMaxHealth());
+        String hpText = String.format(Locale.ROOT, "%.1f", hp + absorb);
         String distText = Math.round(t.dist()) + "m";
 
         PlayerInfo info = mc.getConnection() != null ? mc.getConnection().getPlayerInfo(p.getUUID()) : null;
@@ -127,46 +127,70 @@ public class Nametags extends Module {
             case ADVENTURE -> "A";
             case SPECTATOR -> "SP";
         } : null;
-        String pingText = ping.get() && info != null ? info.getLatency() + "ms" : null;
+        int latency = info != null ? info.getLatency() : -1;
+        String pingText = ping.get() && info != null ? latency + "ms" : null;
 
+        boolean friend = FriendManager.INSTANCE.isFriend(p);
+        int hpColour = hp / max > 0.66f ? Palette.SUCCESS : (hp / max > 0.33f ? Palette.WARN : Palette.DANGER);
+        int pingColour = latency < 80 ? Palette.SUCCESS : (latency < 180 ? Palette.WARN : Palette.DANGER);
+
+        int modeW = modeText != null ? Draw.width(font, modeText, Draw.Face.SM) + 6 + GAP : 0;
         int nameW = Draw.width(font, name);
-        int modeW = modeText != null ? Draw.width(font, modeText) + GAP : 0;
         int hpW = health.get() ? GAP + Draw.width(font, hpText) : 0;
-        int pingW = pingText != null ? GAP + Draw.width(font, pingText) : 0;
+        int pingW = pingText != null ? GAP + 5 + Draw.width(font, pingText) : 0;
         int distW = distance.get() ? GAP + Draw.width(font, distText) : 0;
         int w = PAD * 2 + modeW + nameW + hpW + pingW + distW;
+        int h = TAG_H + (health.get() ? 3 : 0);
 
         g.pose().pushMatrix();
         g.pose().translate(t.x(), t.y());
         g.pose().scale(t.scale(), t.scale());
         Draw.setUiScale(t.scale());
-        int x = -w / 2, y = -TAG_H - 1;
-        Draw.round(g, x, y, w, TAG_H, 4, 0xEE101016);
+        int x = -w / 2, y = -h - 1;
 
-        int tx = x + PAD;
+        // Rim in the player's colour: green for friends, their team colour, or a faint neutral edge.
+        int teamRgb = p.getTeamColor() & 0xFFFFFF;
+        boolean team = teamRgb != 0xFFFFFF;
+        int nameColour = friend ? Palette.SUCCESS : (team ? 0xFF000000 | teamRgb : Palette.TEXT_HI);
+        Draw.shadow(g, x, y, w, h, 5, 4, 0x70000000);
+        Draw.round(g, x, y, w, h, 5, friend || team ? (nameColour & 0xFFFFFF) | 0xA0000000 : 0x30FFFFFF);
+        Draw.round(g, x + 1, y + 1, w - 2, h - 2, 4, 0xF0121218);
+
+        int tx = x + PAD, ty = y + 3;
         if (modeText != null) {
-            Draw.str(g, font, modeText, tx, y + 3, Palette.WARN);
+            int mw = modeW - GAP;
+            Draw.round(g, tx, y + 3, mw, 8, 3, 0x40000000 | (Palette.WARN & 0xFFFFFF));
+            Draw.str(g, font, modeText, tx + 3, y + 4, Palette.WARN, Draw.Face.SM);
             tx += modeW;
         }
-        boolean friend = FriendManager.INSTANCE.isFriend(p);
-        Draw.str(g, font, name, tx, y + 3, friend ? Palette.SUCCESS : Palette.TEXT_HI);
+        Draw.str(g, font, name, tx, ty, nameColour);
         tx += nameW + GAP;
         if (health.get()) {
-            int colour = hp > 14 ? Palette.SUCCESS : (hp > 7 ? Palette.WARN : Palette.DANGER);
-            Draw.str(g, font, hpText, tx, y + 3, colour);
+            Draw.str(g, font, hpText, tx, ty, absorb > 0 ? 0xFFFFC832 : hpColour);
             tx += hpW;
         }
         if (pingText != null) {
-            Draw.str(g, font, pingText, tx, y + 3, 0xFF6BD8FF);
+            Draw.dot(g, tx, ty + 2, 3, pingColour);
+            Draw.str(g, font, pingText, tx + 5, ty, Palette.TEXT_MID);
             tx += pingW;
         }
-        if (distance.get()) Draw.str(g, font, distText, tx, y + 3, Palette.TEXT_LO);
+        if (distance.get()) Draw.str(g, font, distText, tx, ty, Palette.TEXT_LO);
+
+        // Health bar along the bottom, absorption in gold on top of it.
+        if (health.get()) {
+            int bx = x + PAD, bw = w - PAD * 2, by = y + h - 4;
+            Draw.round(g, bx, by, bw, 2, 1, 0x30FFFFFF);
+            int fill = Math.round(bw * Math.min(1f, hp / max));
+            if (fill > 0) Draw.round(g, bx, by, fill, 2, 1, hpColour);
+            int gold = Math.round(bw * Math.min(1f, absorb / max));
+            if (gold > 0) Draw.round(g, bx, by, gold, 2, 1, 0xFFFFC832);
+        }
 
         if (items.get()) drawItems(g, font, p, y);
         g.pose().popMatrix();
     }
 
-    /** A centred row of the player's non-empty equipment above the tag, with durability percentages. */
+    /** The player's equipment above the tag, on a tray, each with a durability bar. */
     private void drawItems(GuiGraphicsExtractor g, Font font, Player p, int tagY) {
         List<ItemStack> stacks = new ArrayList<>();
         for (EquipmentSlot slot : ITEM_SLOTS) {
@@ -175,28 +199,42 @@ public class Nametags extends Module {
         }
         if (stacks.isEmpty()) return;
 
-        int rowW = stacks.size() * ITEM;
-        int ix = -rowW / 2;
-        int iy = tagY - ITEM - (durability.get() ? 7 : 2);
+        boolean bars = durability.get();
+        int cell = ITEM + 2, trayW = stacks.size() * cell + 4, trayH = ITEM + (bars ? 9 : 4);
+        int tx = -trayW / 2, ty = tagY - trayH - 2;
+        Draw.round(g, tx, ty, trayW, trayH, 4, 0xB0121218);
+
+        int ix = tx + 3;
         for (ItemStack stack : stacks) {
             g.pose().pushMatrix();
-            g.pose().translate(ix, iy);
-            g.pose().scale(0.7f, 0.7f);
+            g.pose().translate(ix, ty + 2);
+            g.pose().scale(ITEM / 16f, ITEM / 16f);
             g.item(stack, 0, 0);
             g.pose().popMatrix();
-
-            if (durability.get() && stack.isDamageableItem()) {
-                int max = stack.getMaxDamage();
-                int pct = Math.round(100f * (max - stack.getDamageValue()) / Math.max(1, max));
-                int colour = pct > 60 ? Palette.SUCCESS : (pct > 25 ? Palette.WARN : Palette.DANGER);
+            if (stack.getCount() > 1) {
                 g.pose().pushMatrix();
-                g.pose().translate(ix + ITEM / 2f, iy + ITEM - 1);
+                g.pose().translate(ix + ITEM, ty + ITEM - 3);
                 g.pose().scale(0.5f, 0.5f);
-                String text = pct + "%";
-                Draw.str(g, font, text, -Draw.width(font, text) / 2, 0, colour);
+                String n = String.valueOf(stack.getCount());
+                Draw.str(g, font, n, -Draw.width(font, n), 0, Palette.TEXT_HI);
                 g.pose().popMatrix();
             }
-            ix += ITEM;
+
+            if (bars && stack.isDamageableItem()) {
+                int maxDmg = Math.max(1, stack.getMaxDamage());
+                float left = (maxDmg - stack.getDamageValue()) / (float) maxDmg;
+                int colour = left > 0.6f ? Palette.SUCCESS : (left > 0.25f ? Palette.WARN : Palette.DANGER);
+                int by = ty + ITEM + 3;
+                Draw.fill(g, ix, by, ix + ITEM, by + 1, 0x30FFFFFF);
+                Draw.fill(g, ix, by, ix + Math.max(1, Math.round(ITEM * left)), by + 1, colour);
+                g.pose().pushMatrix();
+                g.pose().translate(ix + ITEM / 2f, by + 2);
+                g.pose().scale(0.5f, 0.5f);
+                String pct = Math.round(left * 100) + "%";
+                Draw.str(g, font, pct, -Draw.width(font, pct) / 2, 0, colour);
+                g.pose().popMatrix();
+            }
+            ix += cell;
         }
     }
 }
