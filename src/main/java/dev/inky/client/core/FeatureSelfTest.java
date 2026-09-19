@@ -57,11 +57,20 @@ public final class FeatureSelfTest {
             }
             case 240 -> grab(mc, "stash box");
             case 260 -> mc.gui.setScreen(new ClickGuiScreen());
+            // A real drag: press, move and release on separate ticks, with frames drawn in between.
             case 290 -> {
                 ClickGuiScreen gui = (ClickGuiScreen) mc.gui.screen();
                 InkyClient.LOG.info("[feattest] gui before drag: {}", gui.debugLayout());
-                gui.debugDragHeader(-60, 25);
-                InkyClient.LOG.info("[feattest] gui after dragging 60 left and 25 down: {}", gui.debugLayout());
+                gui.debugPressHeader();
+            }
+            case 293 -> ((ClickGuiScreen) mc.gui.screen()).debugMoveBy(-30, 10);
+            case 296 -> ((ClickGuiScreen) mc.gui.screen()).debugMoveBy(-30, 15);
+            case 299 -> InkyClient.LOG.info("[feattest] gui mid-drag, frames later: {} (expected 60 left and 25 down)",
+                ((ClickGuiScreen) mc.gui.screen()).debugLayout());
+            case 302 -> {
+                ClickGuiScreen gui = (ClickGuiScreen) mc.gui.screen();
+                gui.debugRelease();
+                InkyClient.LOG.info("[feattest] gui after release: {}", gui.debugLayout());
             }
             case 310 -> grab(mc, "moved gui");
             case 320 -> mc.gui.setScreen(null);

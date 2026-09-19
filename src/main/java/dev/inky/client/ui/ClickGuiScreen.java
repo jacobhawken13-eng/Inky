@@ -138,14 +138,24 @@ public class ClickGuiScreen extends Screen {
         ui = Math.max(0.3f, Math.min(4f, fit));
         vw = Math.round(this.width / ui);
         vh = Math.round(this.height / ui);
-        int[] saved = InkyClient.GUI_LAYOUT.get(LAYOUT_KEY);
-        placeAt((vw - WIN_W) / 2 + (saved == null ? 0 : saved[0]), (vh - WIN_H) / 2 + (saved == null ? 0 : saved[1]));
+        // Runs every frame: place from the live offset, read from the saved one only once.
+        // Placing from the saved one each frame put the window back while it was being dragged.
+        if (!offsetLoaded) {
+            int[] saved = InkyClient.GUI_LAYOUT.get(LAYOUT_KEY);
+            if (saved != null) { offsetX = saved[0]; offsetY = saved[1]; }
+            offsetLoaded = true;
+        }
+        placeAt((vw - WIN_W) / 2 + offsetX, (vh - WIN_H) / 2 + offsetY);
     }
 
     // -- Moving the window ---------------------------------------------------------------------
 
     /** Where the window's offset from the centre is saved (GuiLayout, inky-gui.json). */
     private static final String LAYOUT_KEY = "clickgui";
+
+    /** Where the window sits relative to the middle of the screen, kept as the screen resizes. */
+    private int offsetX, offsetY;
+    private boolean offsetLoaded;
 
     /** Set while the window is being dragged by its header: the grab point inside the window. */
     private double grabX = Double.NaN, grabY;
@@ -159,6 +169,8 @@ public class ClickGuiScreen extends Screen {
         int keep = 140;
         winX = Math.max(keep - WIN_W, Math.min(vw - keep, x));
         winY = Math.max(0, Math.min(vh - HEADER_H, y));
+        offsetX = winX - (vw - WIN_W) / 2;
+        offsetY = winY - (vh - WIN_H) / 2;
     }
 
     private boolean onHeader(double mx, double my) {
@@ -167,7 +179,7 @@ public class ClickGuiScreen extends Screen {
     }
 
     private void saveWindowPosition() {
-        InkyClient.GUI_LAYOUT.set(LAYOUT_KEY, winX - (vw - WIN_W) / 2, winY - (vh - WIN_H) / 2, true);
+        InkyClient.GUI_LAYOUT.set(LAYOUT_KEY, offsetX, offsetY, true);
     }
 
     private int bodyTop()    { return winY + HEADER_H; }
@@ -1363,14 +1375,24 @@ public class ClickGuiScreen extends Screen {
         return String.format(Locale.ROOT, "s=%.4f winX=%d winY=%d", ui * Draw.guiScale(), winX, winY);
     }
 
-    /** Test aid: drags the window by its header through the normal mouse handlers. */
-    public void debugDragHeader(int dx, int dy) {
-        double x = (winX + 60) * ui, y = (winY + HEADER_H / 2.0) * ui;
-        var left = new net.minecraft.client.input.MouseButtonInfo(0, 0);
+    /** Test aid: the press, move and release of a drag by the header, each called on its own tick. */
+    private double debugX, debugY;
+
+    public void debugPressHeader() {
+        debugX = (winX + 60) * ui;
+        debugY = (winY + HEADER_H / 2.0) * ui;
         lastHeaderClick = 0;
-        mouseClicked(new MouseButtonEvent(x, y, left), false);
-        mouseDragged(new MouseButtonEvent(x + dx * ui, y + dy * ui, left), dx * ui, dy * ui);
-        mouseReleased(new MouseButtonEvent(x + dx * ui, y + dy * ui, left));
+        mouseClicked(new MouseButtonEvent(debugX, debugY, new net.minecraft.client.input.MouseButtonInfo(0, 0)), false);
+    }
+
+    public void debugMoveBy(int dx, int dy) {
+        debugX += dx * ui;
+        debugY += dy * ui;
+        mouseDragged(new MouseButtonEvent(debugX, debugY, new net.minecraft.client.input.MouseButtonInfo(0, 0)), dx * ui, dy * ui);
+    }
+
+    public void debugRelease() {
+        mouseReleased(new MouseButtonEvent(debugX, debugY, new net.minecraft.client.input.MouseButtonInfo(0, 0)));
     }
 
     /** Test aid: double-clicks the header. */
