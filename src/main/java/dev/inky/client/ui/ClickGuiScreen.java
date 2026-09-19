@@ -107,6 +107,8 @@ public class ClickGuiScreen extends Screen {
     private final List<Rect> listRects = new ArrayList<>();
     private final List<Module> listModules = new ArrayList<>();
     private Rect searchBox, enableSwitch, bindChip, holdSwitch;
+    /** The block search bar and list on Search's page. */
+    private final SearchBlocksPanel searchBlocks = new SearchBlocksPanel();
     /** Page opened by each rail row, parallel to railRects. */
     private final List<Integer> railPages = new ArrayList<>();
     private final List<WaypointManager.Waypoint> listWaypoints = new ArrayList<>();
@@ -136,8 +138,36 @@ public class ClickGuiScreen extends Screen {
         ui = Math.max(0.3f, Math.min(4f, fit));
         vw = Math.round(this.width / ui);
         vh = Math.round(this.height / ui);
-        winX = (vw - WIN_W) / 2;
-        winY = (vh - WIN_H) / 2;
+        int[] saved = InkyClient.GUI_LAYOUT.get(LAYOUT_KEY);
+        placeAt((vw - WIN_W) / 2 + (saved == null ? 0 : saved[0]), (vh - WIN_H) / 2 + (saved == null ? 0 : saved[1]));
+    }
+
+    // -- Moving the window ---------------------------------------------------------------------
+
+    /** Where the window's offset from the centre is saved (GuiLayout, inky-gui.json). */
+    private static final String LAYOUT_KEY = "clickgui";
+
+    /** Set while the window is being dragged by its header: the grab point inside the window. */
+    private double grabX = Double.NaN, grabY;
+    private long lastHeaderClick;
+
+    /**
+     * Puts the window at this position, kept where it can always be grabbed again: the header
+     * fully on screen top to bottom, and at least a strip of it across.
+     */
+    private void placeAt(int x, int y) {
+        int keep = 140;
+        winX = Math.max(keep - WIN_W, Math.min(vw - keep, x));
+        winY = Math.max(0, Math.min(vh - HEADER_H, y));
+    }
+
+    private boolean onHeader(double mx, double my) {
+        return mx >= winX && mx < winX + WIN_W && my >= winY && my < winY + HEADER_H
+            && (searchBox == null || !searchBox.has(mx, my));
+    }
+
+    private void saveWindowPosition() {
+        InkyClient.GUI_LAYOUT.set(LAYOUT_KEY, winX - (vw - WIN_W) / 2, winY - (vh - WIN_H) / 2, true);
     }
 
     private int bodyTop()    { return winY + HEADER_H; }
@@ -591,7 +621,7 @@ public class ClickGuiScreen extends Screen {
         String sub = w.x() + " " + w.y() + " " + w.z() + "  \u00b7  " + shortDimension(w.dimension());
         Draw.str(g, font, ellipsize(font, sub, textW, Draw.Face.SM), textX, r.y() + 18, Palette.TEXT_LO, Draw.Face.SM);
 
-        toggle(g, new Rect(r.x() + r.w() - 32, r.y() + (r.h() - 14) / 2, 24, 14), shown);
+        toggle(g, new Rect(r.x() + r.w() - 8 - SWITCH_W, r.y() + (r.h() - SWITCH_H) / 2, SWITCH_W, SWITCH_H), shown);
     }
 
     private void waypointInspector(GuiGraphicsExtractor g, Font font, double mx, double my) {
@@ -628,7 +658,7 @@ public class ClickGuiScreen extends Screen {
         float rh = Anim.on(new Key(waypointId(wp), "visibleRowHover"), row.has(mx, my));
         if (rh > 0.01f) Draw.round(g, row.x(), row.y(), row.w(), row.h(), Palette.R_MD, Palette.alpha(Palette.SURFACE_2, rh * 0.7f));
         Draw.str(g, font, "Show in world", cx, y + (rowH - 8) / 2, wp.hidden() ? Palette.TEXT_MID : Palette.TEXT_HI);
-        toggle(g, new Rect(cx + cw - 24, y + (rowH - 14) / 2, 24, 14),
+        toggle(g, new Rect(cx + cw - SWITCH_W, y + (rowH - SWITCH_H) / 2, SWITCH_W, SWITCH_H),
                 Anim.to(new Key(waypointId(wp), "visible"), wp.hidden() ? 0f : 1f, Anim.FAST));
         wpVisibleSwitch = row;
         y += rowH + 14;
@@ -735,7 +765,7 @@ public class ClickGuiScreen extends Screen {
         Draw.str(g, font, m.getName(), textX, r.y() + (r.h() - 8) / 2,
                 Palette.blend(Palette.TEXT_MID, Palette.TEXT_HI, Math.max(t, s)));
 
-        Rect sw = new Rect(r.x() + r.w() - 32, r.y() + (r.h() - 14) / 2, 24, 14);
+        Rect sw = new Rect(r.x() + r.w() - 8 - SWITCH_W, r.y() + (r.h() - SWITCH_H) / 2, SWITCH_W, SWITCH_H);
         toggle(g, sw, t);
 
         String bind = binding == m ? "press" : keyName(m.getKey());
@@ -772,7 +802,7 @@ public class ClickGuiScreen extends Screen {
 
         // Title row with the module's own on/off switch.
         Draw.str(g, font, selected.getName(), cx, y, Palette.TEXT_HI, Draw.Face.BOLD_LG);
-        enableSwitch = new Rect(cx + cw - 30, y - 2, 30, 16);
+        enableSwitch = new Rect(cx + cw - SWITCH_W, y - 2, SWITCH_W, SWITCH_H);
         toggle(g, enableSwitch, Anim.to(new Key(selected, "enabled"), selected.isEnabled() ? 1f : 0f, Anim.FAST));
         y += 16;
         Draw.str(g, font, selected.getCategory().getDisplayName().toUpperCase(Locale.ROOT), cx, y,
@@ -797,9 +827,15 @@ public class ClickGuiScreen extends Screen {
         Draw.str(g, font, label, bindChip.x() + (chipW - Draw.width(font, label, Draw.Face.SM)) / 2, bindChip.y() + 6,
                 binding == selected ? Palette.accent : Palette.TEXT_HI, Draw.Face.SM);
         Draw.strRight(g, font, "Hold", cx + cw - 38, y + (rowH - 8) / 2, Palette.TEXT_LO);
-        holdSwitch = new Rect(cx + cw - 30, y + (rowH - 14) / 2, 24, 14);
+        holdSwitch = new Rect(cx + cw - 6 - SWITCH_W, y + (rowH - SWITCH_H) / 2, SWITCH_W, SWITCH_H);
         toggle(g, holdSwitch, Anim.to(new Key(selected, "hold"), selected.isHoldMode() ? 1f : 0f, Anim.FAST));
         y += rowH + 12;
+
+        // Search: a bar to add any block in the game, and the blocks added.
+        if (selected instanceof dev.inky.client.module.modules.render.Search search) {
+            y = section(g, font, "BLOCKS", cx, y, cw);
+            y = searchBlocks.draw(g, font, search, cx, y, cw, mx, my) + 6;
+        }
 
         // Settings.
         List<Setting<?>> shown = new ArrayList<>();
@@ -828,7 +864,7 @@ public class ClickGuiScreen extends Screen {
             Rect row = new Rect(x - 6, y, w + 12, h);
             hover(g, row, s, mx, my);
             Draw.str(g, font, s.getName(), x, y + (h - 8) / 2, bs.get() ? Palette.TEXT_HI : Palette.TEXT_MID);
-            toggle(g, new Rect(x + w - 24, y + (h - 14) / 2, 24, 14),
+            toggle(g, new Rect(x + w - SWITCH_W, y + (h - SWITCH_H) / 2, SWITCH_W, SWITCH_H),
                     Anim.to(new Key(s, "toggle"), bs.get() ? 1f : 0f, Anim.FAST));
             hits.add(new Hit(s, Kind.TOGGLE, row));
             return y + h + 2;
@@ -984,6 +1020,9 @@ public class ClickGuiScreen extends Screen {
         }
     }
 
+    /** Switch size and the margin around its knob. */
+    private static final int SWITCH_W = 28, SWITCH_H = 16, SWITCH_INSET = 3;
+
     /** A switch whose knob position is {@code t} (0 off, 1 on). */
     private static void toggle(GuiGraphicsExtractor g, Rect r, float t) {
         Theme.Spec th = Palette.theme.spec;
@@ -1001,14 +1040,20 @@ public class ClickGuiScreen extends Screen {
             return;
         }
         int on = Palette.blend(Palette.SURFACE_3, Palette.accent, t);
-        if (th.gradient && t > 0.01f) Draw.gradientPill(g, r.x(), r.y(), r.w(), r.h(), on, Palette.blend(Palette.SURFACE_3, Palette.accent2, t));
-        else Draw.pill(g, r.x(), r.y(), r.w(), r.h(), on);
-        int d = r.h() - 4;
-        int kx = r.x() + 2 + Math.round((r.w() - r.h()) * t), ky = r.y() + 2;
+        int end = th.gradient && t > 0.01f ? Palette.blend(Palette.SURFACE_3, Palette.accent2, t) : on;
+        // Drawn at the screen's own resolution: a smooth gradient and anti-aliased ends.
+        int trackR = Draw.themedRadius(r.h() / 2);
+        Draw.gradientRound(g, r.x(), r.y(), r.w(), r.h(), trackR, on, end);
+        // The knob keeps a clear margin all round, and is rounded in proportion to the track, so
+        // it matches it under any theme's roundness: a round knob in a pill, a soft square in a
+        // rounded rectangle.
+        int d = r.h() - SWITCH_INSET * 2;
+        int kx = r.x() + SWITCH_INSET + Math.round((r.w() - r.h()) * t), ky = r.y() + SWITCH_INSET;
+        float knobR = trackR * d / (float) r.h();
         // A soft shadow under the knob gives it the depth of a native switch (round knobs only;
         // under a squared knob it shows as a stray dark edge).
-        if (Palette.radiusScale >= 0.9f) Draw.shadow(g, kx, ky + 1, d, d, d / 2, 2, 0x38000000, false);
-        Draw.dot(g, kx, ky, d, Palette.blend(Palette.KNOB, 0xFFFFFFFF, t));
+        if (Palette.radiusScale >= 0.9f) Draw.shadow(g, kx, ky + 1, d, d, d / 2, 2, 0x30000000, false);
+        Draw.roundExact(g, kx, ky, d, d, knobR, Palette.blend(Palette.KNOB, 0xFFFFFFFF, t));
     }
 
     private void footer(GuiGraphicsExtractor g, Font font) {
@@ -1018,7 +1063,7 @@ public class ClickGuiScreen extends Screen {
                 ? "Press a key to bind  \u00b7  Esc clears"
                 : waypointPage()
                 ? "Click to select  \u00b7  right click or switch to show or hide  \u00b7  Delete key removes"
-                : "Click to select  \u00b7  right click or switch to toggle  \u00b7  middle click to bind";
+                : "Click to select  \u00b7  right click or switch to toggle  \u00b7  middle click to bind  ·  drag the top bar to move";
         Draw.str(g, font, hint, winX + PAD + 4, y + (FOOTER_H - 7) / 2, binding != null ? Palette.accent : Palette.TEXT_LO, Draw.Face.SM);
         Draw.strRight(g, font, "v" + InkyClient.VERSION, winX + WIN_W - PAD - 4, y + (FOOTER_H - 7) / 2, Palette.TEXT_LO, Draw.Face.SM);
     }
@@ -1041,8 +1086,27 @@ public class ClickGuiScreen extends Screen {
         double mx = event.x() / ui, my = event.y() / ui;
         int button = event.button();
 
-        if (searchBox != null && searchBox.has(mx, my)) { searchFocused = true; return true; }
+        if (button == 0 && onHeader(mx, my)) {
+            long now = System.currentTimeMillis();
+            if (now - lastHeaderClick < 350) {
+                // Double click: back to the middle.
+                placeAt((vw - WIN_W) / 2, (vh - WIN_H) / 2);
+                saveWindowPosition();
+                lastHeaderClick = 0;
+                return true;
+            }
+            lastHeaderClick = now;
+            grabX = mx - winX;
+            grabY = my - winY;
+            searchFocused = false;
+            return true;
+        }
+        if (searchBox != null && searchBox.has(mx, my)) { searchFocused = true; searchBlocks.unfocus(); return true; }
         searchFocused = false;
+        if (selected instanceof dev.inky.client.module.modules.render.Search search
+                && mx >= inspectX() && my >= bodyTop() && my < bodyBottom()
+                && searchBlocks.mouseClicked(search, mx, my)) return true;
+        if (!(mx >= inspectX() && my >= bodyTop() && my < bodyBottom())) searchBlocks.unfocus();
 
         for (int i = 0; i < railRects.size(); i++) {
             if (!railRects.get(i).has(mx, my)) continue;
@@ -1138,8 +1202,12 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
-        if (dragging == null) return super.mouseDragged(event, dx, dy);
         double mx = event.x() / ui, my = event.y() / ui;
+        if (!Double.isNaN(grabX)) {
+            placeAt((int) Math.round(mx - grabX), (int) Math.round(my - grabY));
+            return true;
+        }
+        if (dragging == null) return super.mouseDragged(event, dx, dy);
         for (Hit hit : hits) {
             if (hit.setting() == dragging.setting() && hit.kind() == dragging.kind()) {
                 applyDrag(hit, mx, my);
@@ -1188,6 +1256,11 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        if (!Double.isNaN(grabX)) {
+            grabX = Double.NaN;
+            saveWindowPosition();
+            return true;
+        }
         if (dragging != null) { dragging = null; InkyClient.CONFIG.markDirty(); }
         return super.mouseReleased(event);
     }
@@ -1217,7 +1290,10 @@ public class ClickGuiScreen extends Screen {
             return true;
         }
 
-        if (key == GLFW.GLFW_KEY_F && (event.modifiers() & GLFW.GLFW_MOD_CONTROL) != 0) { searchFocused = true; return true; }
+        if (key == GLFW.GLFW_KEY_F && (event.modifiers() & GLFW.GLFW_MOD_CONTROL) != 0) { searchFocused = true; searchBlocks.unfocus(); return true; }
+
+        if (searchBlocks.focused() && selected instanceof dev.inky.client.module.modules.render.Search search
+                && searchBlocks.keyPressed(search, key)) return true;
 
         if (searchFocused) {
             if (key == GLFW.GLFW_KEY_BACKSPACE) {
@@ -1248,6 +1324,7 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     public boolean charTyped(CharacterEvent event) {
+        if (searchBlocks.focused() && searchBlocks.charTyped((char) event.codepoint())) return true;
         if (searchFocused) {
             char c = (char) event.codepoint();
             if (c >= ' ' && query.length() < 32) {
@@ -1267,6 +1344,7 @@ public class ClickGuiScreen extends Screen {
         binding = null;
         dragging = null;
         searchFocused = false;
+        searchBlocks.unfocus();
         InkyClient.CONFIG.save();
         closingAt = System.currentTimeMillis();
     }
@@ -1283,6 +1361,27 @@ public class ClickGuiScreen extends Screen {
     /** Layout facts for capture analysis: pixels per design unit and the window origin. */
     public String debugLayout() {
         return String.format(Locale.ROOT, "s=%.4f winX=%d winY=%d", ui * Draw.guiScale(), winX, winY);
+    }
+
+    /** Test aid: drags the window by its header through the normal mouse handlers. */
+    public void debugDragHeader(int dx, int dy) {
+        double x = (winX + 60) * ui, y = (winY + HEADER_H / 2.0) * ui;
+        var left = new net.minecraft.client.input.MouseButtonInfo(0, 0);
+        lastHeaderClick = 0;
+        mouseClicked(new MouseButtonEvent(x, y, left), false);
+        mouseDragged(new MouseButtonEvent(x + dx * ui, y + dy * ui, left), dx * ui, dy * ui);
+        mouseReleased(new MouseButtonEvent(x + dx * ui, y + dy * ui, left));
+    }
+
+    /** Test aid: double-clicks the header. */
+    public void debugDoubleClickHeader() {
+        double x = (winX + 60) * ui, y = (winY + HEADER_H / 2.0) * ui;
+        var left = new net.minecraft.client.input.MouseButtonInfo(0, 0);
+        lastHeaderClick = 0;
+        for (int i = 0; i < 2; i++) {
+            mouseClicked(new MouseButtonEvent(x, y, left), i == 1);
+            mouseReleased(new MouseButtonEvent(x, y, left));
+        }
     }
 
     /** Fixed state for {@code DebugCapture}: Render page, ESP selected, a colour picker open. */

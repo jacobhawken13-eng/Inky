@@ -191,7 +191,8 @@ public class MapScreen extends Screen {
                 int rx = (int) r[0], rz = (int) r[1];
                 long key = ((long) rx << 32) | (rz & 0xFFFFFFFFL);
                 Tex tex = (low ? LOW : FULL).get(key);
-                boolean stale = tex == null || (store.loaded(rx, rz) && tex.version != store.region(rx, rz, false).version);
+                // Against the version the store keeps for every region, in memory or not.
+                boolean stale = tex == null || tex.version != store.version(rx, rz);
                 if (stale && budget > 0 && (tex == null || now - tex.uploadedAt > 400)) {
                     MapStore.Region region = low ? store.peek(rx, rz) : store.region(rx, rz, false);
                     if (region != null) {
@@ -440,7 +441,8 @@ public class MapScreen extends Screen {
         g.pose().popMatrix();
     }
 
-    private static Identifier arrowTexture() {
+    /** The arrow drawn for you on the map; the Minimap uses it too. */
+    public static Identifier arrowTexture() {
         if (arrow != null) return arrow;
         int size = 12;
         NativeImage image = new NativeImage(size, size, true);

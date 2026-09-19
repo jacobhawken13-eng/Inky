@@ -39,7 +39,7 @@ public final class MapStore {
     public static final class Region {
         public final int rx, rz;
         public final byte[] colors = new byte[REGION_SIZE * REGION_SIZE];
-        /** Bumped on every change, so textures know when to refresh. */
+        /** Bumped on every change, so textures know when to refresh. Carried over when the region is reloaded. */
         public int version;
         boolean dirty;
 
@@ -50,6 +50,18 @@ public final class MapStore {
     }
 
     private final Path dir;
+
+    /**
+     * Each region's version, kept after the region is dropped from memory. A reloaded region used
+     * to start again at 0, so a map tile made before you explored more of it could match and never
+     * be redrawn; and tiles of regions not in memory were never checked at all.
+     */
+    private final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap versions = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+
+    /** The region's current version, whether or not it is in memory; 0 for one never changed this session. */
+    public int version(int rx, int rz) {
+        return versions.get(key(rx, rz));
+    }
     private final Long2ObjectOpenHashMap<Region> regions = new Long2ObjectOpenHashMap<>();
 
     /** Regions with a saved file, listed once so far-out views never probe the disk for nothing. */
@@ -127,11 +139,18 @@ public final class MapStore {
         }
         if (!create) return null;
         r = new Region(rx, rz);
+        r.version = versions.get(k);
         regions.put(k, r);
         return r;
     }
 
     private Region load(int rx, int rz) {
+        Region loaded = loadColours(rx, rz);
+        if (loaded != null) loaded.version = versions.get(key(rx, rz));
+        return loaded;
+    }
+
+    private Region loadColours(int rx, int rz) {
         byte[] waiting = pending.get(key(rx, rz));
         if (waiting != null) {
             Region r = new Region(rx, rz);
@@ -159,6 +178,7 @@ public final class MapStore {
         r.colors[i] = packed;
         r.dirty = true;
         r.version++;
+        versions.put(key(r.rx, r.rz), r.version);
         return true;
     }
 

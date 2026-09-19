@@ -344,11 +344,75 @@ public final class Draw {
 
     /** A pill whose colour runs from {@code left} to {@code right}. */
     public static void gradientPill(GuiGraphicsExtractor g, int x, int y, int w, int h, int left, int right) {
-        if (left == right || w <= h) { pill(g, x, y, w, h, left); return; }
-        int r = h / 2;
-        pill(g, x, y, h, h, left);
-        pill(g, x + w - h, y, h, h, right);
-        hgradient(g, x + r, y, x + w - r, y + h, Palette.blend(left, right, r / (float) w), Palette.blend(left, right, 1f - r / (float) w));
+        gradientRound(g, x, y, w, h, themed(h / 2), left, right);
+    }
+
+    /**
+     * A rounded rectangle whose colour runs from {@code left} to {@code right}, with the radius
+     * taken as given (not scaled by the theme). Drawn one screen pixel column at a time: the old
+     * gradient was a few GUI-unit strips between solid end caps, which showed as bands on a switch
+     * a few dozen pixels wide, and its ends were not anti-aliased at the screen's resolution.
+     */
+    public static void gradientRound(GuiGraphicsExtractor g, int x, int y, int w, int h, float r, int left, int right) {
+        left = fade(left);
+        right = fade(right);
+        if (w <= 0 || h <= 0) return;
+        float s = pixelScale();
+        int nx = Math.round(x * s), ny = Math.round(y * s);
+        int nw = Math.round((x + w) * s) - nx, nh = Math.round((y + h) * s) - ny;
+        double nr = Math.min(r * s, Math.min(nw, nh) / 2.0);
+        g.pose().pushMatrix();
+        g.pose().scale(1f / s, 1f / s);
+        final int SUB = 4;
+        double[] top = new double[SUB], bottom = new double[SUB];
+        for (int i = 0; i < nw; i++) {
+            int color = Palette.blend(left, right, (i + 0.5f) / nw);
+            // The shape's vertical extent at a few points across this column.
+            double hiTop = 0, loTop = nh, hiBottom = 0, loBottom = nh;
+            boolean any = false;
+            for (int k = 0; k < SUB; k++) {
+                double cx = i + (k + 0.5) / SUB;
+                double dx = cx < nr ? nr - cx : cx > nw - nr ? cx - (nw - nr) : 0;
+                if (dx >= nr && nr > 0) { top[k] = bottom[k] = nh / 2.0; continue; }
+                double inset = nr - Math.sqrt(Math.max(0, nr * nr - dx * dx));
+                top[k] = inset;
+                bottom[k] = nh - inset;
+                any = true;
+                hiTop = Math.max(hiTop, top[k]);
+                loTop = Math.min(loTop, top[k]);
+                hiBottom = Math.max(hiBottom, bottom[k]);
+                loBottom = Math.min(loBottom, bottom[k]);
+            }
+            if (!any) continue;
+            int solidTop = (int) Math.ceil(hiTop), solidBottom = (int) Math.floor(loBottom);
+            if (solidBottom > solidTop) g.fill(nx + i, ny + solidTop, nx + i + 1, ny + solidBottom, color);
+            // Edge pixels, shaded by how much of each the shape covers.
+            for (int py = (int) Math.floor(loTop); py < solidTop; py++) edgePixel(g, nx + i, ny + py, py, top, bottom, SUB, color);
+            for (int py = Math.max(solidTop, solidBottom); py < (int) Math.ceil(hiBottom); py++) edgePixel(g, nx + i, ny + py, py, top, bottom, SUB, color);
+        }
+        g.pose().popMatrix();
+    }
+
+    private static void edgePixel(GuiGraphicsExtractor g, int px, int py, int row, double[] top, double[] bottom, int sub, int color) {
+        double cover = 0;
+        for (int k = 0; k < sub; k++) {
+            cover += Math.max(0, Math.min(row + 1, bottom[k]) - Math.max(row, top[k]));
+        }
+        cover /= sub;
+        if (cover <= 0.004) return;
+        cover = Math.pow(Math.min(1, cover), SHAPE_GAMMA);
+        int a = (int) Math.round((color >>> 24) * cover);
+        g.fill(px, py, px + 1, py + 1, (a << 24) | (color & 0xFFFFFF));
+    }
+
+    /** The radius a theme gives a shape drawn with radius {@code r}; square themes give 0. */
+    public static int themedRadius(int r) {
+        return themed(r);
+    }
+
+    /** A rounded rectangle with the radius taken as given, not scaled by the theme. */
+    public static void roundExact(GuiGraphicsExtractor g, int x, int y, int w, int h, float r, int color) {
+        gradientRound(g, x, y, w, h, r, color, color);
     }
 
     public static void pill(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
