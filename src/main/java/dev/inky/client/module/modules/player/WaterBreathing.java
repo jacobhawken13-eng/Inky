@@ -118,10 +118,11 @@ public class WaterBreathing extends Module {
             }
             case POCKET -> {
                 if (!isDoor(pocket)) { trace("the door is gone"); reset(); return; }
-                boolean full = air >= max;
+                // The door is cleared once your head is out of it: from inside, no face of it faces
+                // your eyes, so the break could not be a real click.
                 boolean leftIt = !eyeBlock(p).equals(pocket);
-                if (!full && !leftIt) return;
-                trace(full ? "air full" : "head left the pocket");
+                if (!leftIt) return;
+                trace("head left the pocket");
                 if (clearPocket.get() && inReach(p, pocket)) startClearing(p);
                 else reset();
             }
@@ -131,7 +132,9 @@ public class WaterBreathing extends Module {
                     reset();
                     return;
                 }
-                mc.gameMode.continueDestroyBlock(pocket, Direction.UP);
+                Direction face = faceTowardsEyes(p, pocket);
+                if (face == null) return; // your head is back inside: wait
+                mc.gameMode.continueDestroyBlock(pocket, face);
                 p.swing(InteractionHand.MAIN_HAND);
             }
             case DRINKING -> {
@@ -203,31 +206,31 @@ public class WaterBreathing extends Module {
         int slot = findDoor(p);
         if (slot < 0) return false;
 
+        // Placed as a player would: looking straight down at the floor under you, facing the way
+        // the door should face (the door takes its facing from your yaw). The look goes out in
+        // this tick's movement packet and the click follows once the server has it.
+        Facing facing = facings(p, feet).get(0);
+        if (facing.clearance() < 0) return false;
+        float doorYaw = facing.direction().toYRot();
+        RotationManager.INSTANCE.request(doorYaw, 90f, 120);
+        if (!RotationManager.INSTANCE.aligned(doorYaw, 90f, 1f)) return false;
+
+        Vec3 eye = p.getEyePosition();
+        var seen = new net.minecraft.world.phys.AABB(ground).clip(eye, eye.add(0, -p.blockInteractionRange(), 0));
+        if (seen.isEmpty()) return false;
         int previous = p.getInventory().getSelectedSlot();
-        float yaw = p.getYRot(), pitch = p.getXRot();
         InventoryUtil.switchToSlot(slot);
         boolean placed = false;
         try {
-            for (Facing facing : facings(p, feet)) {
-                if (facing.clearance() < 0) break;
-                float doorYaw = facing.direction().toYRot();
-                // The server takes the door's facing from your rotation, so send it first; the
-                // client predicts the placement from its own, so match that for the call.
-                RotationManager.INSTANCE.face(doorYaw, pitch);
-                p.setYRot(doorYaw);
-                var result = mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND,
-                    new BlockHitResult(Vec3.atCenterOf(feet), Direction.UP, feet, false));
-                p.setYRot(yaw);
-                if (result.consumesAction()) {
-                    trace("door placed facing " + facing.direction());
-                    placed = true;
-                    break;
-                }
-                trace("door facing " + facing.direction() + " refused");
-            }
+            // The client predicts the door from your rotation: give it the one the server has, or
+            // it shows a door facing the camera, whose collision box can push you out of the pocket.
+            var hit = new BlockHitResult(seen.get(), Direction.UP, ground, false);
+            boolean[] ok = new boolean[1];
+            RotationManager.INSTANCE.withServerRotation(p,
+                () -> ok[0] = mc.gameMode.useItemOn(p, InteractionHand.MAIN_HAND, hit).consumesAction());
+            placed = ok[0];
+            trace("door facing " + facing.direction() + (placed ? " placed" : " refused"));
         } finally {
-            p.setYRot(yaw);
-            RotationManager.INSTANCE.face(yaw, pitch);
             InventoryUtil.switchToSlot(previous);
         }
         if (!placed) return false;
@@ -237,6 +240,22 @@ public class WaterBreathing extends Module {
         setPhase(Phase.POCKET);
         debugPockets++;
         return true;
+    }
+
+    /**
+     * A face of the block that faces your eyes, the only kind a player can click, or null while
+     * your eyes are inside the block. Breaking the door through its top from inside it was flagged.
+     */
+    private static Direction faceTowardsEyes(LocalPlayer p, BlockPos block) {
+        Vec3 eye = p.getEyePosition();
+        Direction best = null;
+        double bestGap = 0;
+        for (Direction d : Direction.values()) {
+            double plane = d.getAxisDirection() == Direction.AxisDirection.POSITIVE ? block.get(d.getAxis()) + 1 : block.get(d.getAxis());
+            double gap = (eye.get(d.getAxis()) - plane) * d.getAxisDirection().getStep();
+            if (gap > bestGap) { bestGap = gap; best = d; }
+        }
+        return best;
     }
 
     /** An axe for wooden doors, a pickaxe for metal ones; otherwise whatever is in hand. */
@@ -249,7 +268,9 @@ public class WaterBreathing extends Module {
         }
         savedSlot = inv.getSelectedSlot();
         if (tool >= 0) InventoryUtil.switchToSlot(tool);
-        mc.gameMode.startDestroyBlock(pocket, Direction.UP);
+        Direction face = faceTowardsEyes(p, pocket);
+        if (face == null) { reset(); return; }
+        mc.gameMode.startDestroyBlock(pocket, face);
         p.swing(InteractionHand.MAIN_HAND);
         setPhase(Phase.CLEARING);
     }

@@ -36,7 +36,9 @@ public class SafeWalk extends Module {
 
     /** True when the edge check should hold you back this move. */
     public boolean holdAtEdge(LocalPlayer p) {
-        if (!isEnabled() || p.getAbilities().flying) return false;
+        // With Sneak At Edge a real crouch holds you, which the server sees and replays; this
+        // hold is client-side only, so an anti-cheat that replays your movement walks you off.
+        if (!isEnabled() || sneakAtEdge.get() || p.getAbilities().flying) return false;
         double depth = minFall.asDouble();
         if (depth <= 0.61) return true; // the game's own check already stops at step height
         // Look just past each side of you: if any side drops at least Min Fall, hold at edges.
@@ -55,10 +57,24 @@ public class SafeWalk extends Module {
     /** True when Sneak At Edge should hold the sneak key this tick. */
     public boolean forceSneak(LocalPlayer p) {
         if (!isEnabled() || !sneakAtEdge.get() || !p.onGround() || p.getAbilities().flying || p.isPassenger()) return false;
+        return edgeAhead(p, edgeMargin.asDouble(), Math.max(0.6, minFall.asDouble()));
+    }
+
+    /**
+     * True when this tick's move would take your feet off the ground at a drop at least
+     * {@code depth} deep: your speed plus a step in the direction of the keys, with {@code margin}
+     * of your feet allowed over the edge. Crouching only once the feet were already over the edge
+     * let a fast move carry you off before the crouch could hold you.
+     */
+    public static boolean edgeAhead(LocalPlayer p, double margin, double depth) {
         AABB b = p.getBoundingBox();
-        double m = edgeMargin.asDouble();
-        double depth = Math.max(0.6, minFall.asDouble());
-        AABB probe = new AABB(b.minX + m, b.minY - depth, b.minZ + m, b.maxX - m, b.minY, b.maxZ - m);
+        net.minecraft.world.phys.Vec2 in = p.input.getMoveVector();
+        // The keys are relative to the camera, which a silent rotation does not turn.
+        double yaw = Math.toRadians(dev.inky.client.core.RotationManager.INSTANCE.cameraYaw(p));
+        double ix = in.x * Math.cos(yaw) - in.y * Math.sin(yaw), iz = in.y * Math.cos(yaw) + in.x * Math.sin(yaw);
+        var v = p.getDeltaMovement();
+        b = b.move(v.x + ix * 0.3, 0, v.z + iz * 0.3);
+        AABB probe = new AABB(b.minX + margin, b.minY - depth, b.minZ + margin, b.maxX - margin, b.minY, b.maxZ - margin);
         return p.level().noCollision(p, probe);
     }
 }

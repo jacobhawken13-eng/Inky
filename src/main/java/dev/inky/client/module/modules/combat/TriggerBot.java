@@ -36,6 +36,7 @@ public class TriggerBot extends Module {
         if (dev.inky.client.core.FriendManager.INSTANCE.isFriend(target)) return;
 
         TargetTracker.set(target);
+        if (Criticals.INSTANCE != null && !Criticals.INSTANCE.allowAttack(target)) return; // hit on the way down
         mc.gameMode.attack(mc.player, target);
         mc.player.swing(InteractionHand.MAIN_HAND);
     }

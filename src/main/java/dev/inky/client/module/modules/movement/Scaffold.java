@@ -8,7 +8,6 @@ import dev.inky.client.module.Category;
 import dev.inky.client.module.Module;
 import dev.inky.client.util.BlockUtil;
 import dev.inky.client.util.InventoryUtil;
-import dev.inky.client.util.RotationUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.BlockItem;
@@ -66,9 +65,19 @@ public class Scaffold extends Module {
         if (mc.player != null) startY = mc.player.getBlockY();
     }
 
-    /** Safe Walk: hold at edges like SafeWalk while Scaffold is on. */
+    /**
+     * Safe Walk: crouch at an edge that has no block yet, the way players bridge by hand. The
+     * crouch is real, so the server sees it and holds you too; holding you back on your side only
+     * made an anti-cheat that replays your movement (Grim) walk you off the edge.
+     */
     public boolean holdAtEdge() {
-        return isEnabled() && safeWalk.get();
+        return false;
+    }
+
+    /** Read while the keys are applied: crouch at the edge until the block ahead is placed. */
+    public boolean forceSneak(net.minecraft.client.player.LocalPlayer p) {
+        return isEnabled() && safeWalk.get() && p.onGround() && !p.getAbilities().flying
+            && SafeWalk.edgeAhead(p, 0.0, 0.6);
     }
 
     public void onEvent(TickEvent event) {
@@ -89,13 +98,17 @@ public class Scaffold extends Module {
         BlockPos below = floorBelow();
         for (BlockPos target : targets) {
             if (placed >= blocksPerTick.asInt()) break;
+            if (rotate.get()) {
+                // Look at a face you can see, and place once the server has that look. One block
+                // per tick: each placement needs its own look, and the server checks every one.
+                if (BlockUtil.placeLegit(target, 80)) {
+                    if (target.equals(below)) placedBelow = true;
+                    placed++;
+                }
+                break;
+            }
             Direction side = BlockUtil.findPlaceSide(target);
             if (side == null) continue;
-            if (rotate.get()) {
-                Vec3 hit = BlockUtil.faceCenter(target, side);
-                float[] rots = RotationUtil.getRotations(mc.player.getEyePosition(), hit);
-                RotationManager.INSTANCE.face(rots[0], rots[1]);
-            }
             BlockUtil.placeAgainst(target, side);
             if (target.equals(below)) placedBelow = true;
             placed++;
@@ -133,7 +146,12 @@ public class Scaffold extends Module {
         if (BlockUtil.isAir(below)) out.add(below);
 
         if (bridge.get()) {
+            // Along actual movement plus the way the keys push: crouched at an edge you barely
+            // move, and the block ahead is the one that lets you go on.
             Vec3 vel = mc.player.getDeltaMovement();
+            var in = mc.player.input.getMoveVector();
+            double yaw = Math.toRadians(RotationManager.INSTANCE.cameraYaw(mc.player));
+            vel = vel.add((in.x * Math.cos(yaw) - in.y * Math.sin(yaw)) * 0.1, 0, (in.y * Math.cos(yaw) + in.x * Math.sin(yaw)) * 0.1);
             if (Math.abs(vel.x) > 0.05 || Math.abs(vel.z) > 0.05) {
                 // Extend along actual movement, not facing, so walking backwards bridges behind you.
                 Direction facing = Math.abs(vel.x) > Math.abs(vel.z)

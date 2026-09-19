@@ -77,6 +77,62 @@ public final class BlockUtil {
         mc.player.swing(InteractionHand.MAIN_HAND);
     }
 
+    /**
+     * Places a block at {@code target} the way a player can, which anti-cheats that replay your
+     * clicks (Grim) accept: it clicks a face of a neighbouring block that faces your eyes, while
+     * the server believes you are looking at that very face. The rotation is requested for this
+     * tick's movement packet and the click goes out once the server has it, normally the next
+     * tick, so call this every tick until it returns true.
+     *
+     * @param priority rotation priority, see {@link dev.inky.client.core.RotationManager#request}
+     * @return true when the block was clicked into place this call
+     */
+    public static boolean placeLegit(BlockPos target, int priority) {
+        if (mc.player == null || mc.gameMode == null || !isAir(target)) return false;
+        Vec3 eye = mc.player.getEyePosition();
+        // The server checks the look from where this tick's move leaves your eyes, so aim from
+        // there; aiming from here missed the face whenever you were walking.
+        Vec3 aimFrom = eye.add(mc.player.getDeltaMovement().multiply(1, 0, 1));
+        double reach = mc.player.blockInteractionRange();
+        Direction best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (Direction side : Direction.values()) {
+            BlockPos support = target.relative(side.getOpposite());
+            if (!isSolid(support)) continue;
+            Vec3 face = faceCenter(target, side);
+            // A face turned away from your eyes cannot be clicked ("PositionPlace").
+            Vec3 normal = new Vec3(side.getStepX(), side.getStepY(), side.getStepZ());
+            if (eye.subtract(face).dot(normal) <= 0 || aimFrom.subtract(face).dot(normal) <= 0) continue;
+            double d = eye.distanceToSqr(face);
+            if (d > reach * reach || d >= bestDist) continue;
+            best = side;
+            bestDist = d;
+        }
+        if (best == null) return false;
+
+        BlockPos support = target.relative(best.getOpposite());
+        float[] rots = RotationUtil.getRotations(aimFrom, faceCenter(target, best));
+        dev.inky.client.core.RotationManager.INSTANCE.request(rots[0], rots[1], priority);
+
+        // Click only where the look the server has meets that face ("RotationPlace").
+        Vec3 look = dev.inky.client.core.RotationManager.INSTANCE.serverLook();
+        var point = new net.minecraft.world.phys.AABB(support).clip(eye, eye.add(look.scale(reach)));
+        if (point.isEmpty() || !onFace(point.get(), support, best)) return false;
+        var hit = new BlockHitResult(point.get(), best, support, false);
+        // Predict the block the way the server places it: facing from the rotation it has.
+        dev.inky.client.core.RotationManager.INSTANCE.withServerRotation(mc.player,
+            () -> mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit));
+        mc.player.swing(InteractionHand.MAIN_HAND);
+        return true;
+    }
+
+    /** True when the point lies on the given face of the block. */
+    private static boolean onFace(Vec3 p, BlockPos block, Direction face) {
+        double plane = face.getAxisDirection() == Direction.AxisDirection.POSITIVE
+            ? block.get(face.getAxis()) + 1 : block.get(face.getAxis());
+        return Math.abs(p.get(face.getAxis()) - plane) < 1e-5;
+    }
+
     /** First hotbar slot (0-8) holding a placeable block, or -1. */
     public static int findPlaceableBlock() {
         if (mc.player == null) return -1;

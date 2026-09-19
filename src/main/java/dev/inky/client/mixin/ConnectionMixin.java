@@ -13,7 +13,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Outbound packet rewriting, for NoFall packet mode, Fly and AntiHunger.
+ * Outbound packet rewriting, for NoFall packet mode, Fly and AntiHunger, and noting the rotation
+ * each movement packet tells the server.
  *
  * <p>Every send overload funnels into the three-argument form, so that is the only target.
  * Movement packets are mutated in place rather than cancelled and re-sent. The old version
@@ -36,6 +37,10 @@ public class ConnectionMixin {
             return;
         }
         if (!(packet instanceof ServerboundMovePlayerPacket move)) return;
+        // What the server will believe you are looking at, for actions that must wait for it.
+        if (move.hasRotation() && dev.inky.client.core.RotationManager.INSTANCE != null) {
+            dev.inky.client.core.RotationManager.INSTANCE.onRotationSent(move.getYRot(0f), move.getXRot(0f));
+        }
 
         boolean landSafely = (NoFall.INSTANCE != null && NoFall.INSTANCE.shouldSpoofGround())
                           || (dev.inky.client.module.modules.movement.Fly.INSTANCE != null

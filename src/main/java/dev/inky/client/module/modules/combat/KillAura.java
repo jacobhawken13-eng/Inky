@@ -50,6 +50,7 @@ public class KillAura extends Module {
     public final BooleanSetting         ignoreTamed = register(new BooleanSetting("Ignore Tamed", "Skip pets that belong to someone", true));
     public final BooleanSetting         ignoreBabies = register(new BooleanSetting("Ignore Babies", "Skip baby mobs and animals", false));
     public final EnumSetting<Priority>  priority   = register(new EnumSetting<>("Priority", "Target selection", Priority.CLOSEST_ANGLE));
+    public final NumberSetting<Integer> predictTicks = register(new NumberSetting<>("Predict", "Aim where the target will be this many ticks ahead: the look goes out now and the hit follows a tick later (0 = off)", 1, 0, 4));
     public final NumberSetting<Integer> maxTargets = register(new NumberSetting<>("Max Targets", "Entities hit per cycle", 1, 1, 8));
     public final NumberSetting<Float>   minCps     = register(new NumberSetting<>("Min CPS", "Minimum attacks per second", 8f, 1f, 20f));
     public final NumberSetting<Float>   maxCps     = register(new NumberSetting<>("Max CPS", "Maximum attacks per second", 12f, 1f, 20f));
@@ -115,9 +116,9 @@ public class KillAura extends Module {
         LivingEntity primary = candidates.get(0).entity();
         TargetTracker.set(primary);
 
-        float[] rots = RotationUtil.getEntityRotations(mc.player, primary);
+        float[] rots = RotationUtil.getPredictedRotations(mc.player, primary, predictTicks.asInt());
         switch (rotate.getValue()) {
-            case SILENT -> RotationManager.INSTANCE.face(rots[0], rots[1]);
+            case SILENT -> RotationManager.INSTANCE.request(rots[0], rots[1], 100);
             case CLIENT -> {
                 mc.player.setYRot(rots[0]);
                 mc.player.setXRot(Mth.clamp(rots[1], -90f, 90f));
@@ -125,15 +126,23 @@ public class KillAura extends Module {
             case NONE -> { }
         }
 
+        // The server checks a hit against the look in your last movement packet. With a rotation,
+        // the look goes out in this tick's packet and the hit follows once the server has it; a
+        // hit sent first missed on the server side and was flagged as a hitbox violation.
+        boolean needLook = rotate.getValue() != Rotate.NONE;
         int hits = 0;
         for (Candidate c : candidates) {
             if (hits >= maxTargets.asInt()) break;
+            if (needLook && !RotationManager.INSTANCE.lookHits(c.entity().getBoundingBox(), scan)) continue;
+            Criticals crits = Criticals.INSTANCE;
+            if (crits != null && !crits.allowAttack(c.entity())) break; // jumping for a critical: hit on the way down
             mc.gameMode.attack(mc.player, c.entity());
             mc.player.swing(InteractionHand.MAIN_HAND);
             hits++;
         }
 
         if (switched && swapBack.get()) InventoryUtil.switchToSlot(prevSlot);
+        if (hits == 0) return; // try again next tick, without spending the attack delay
 
         lastAttack = now;
         nextDelayMs = rollDelay();

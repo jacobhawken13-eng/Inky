@@ -62,8 +62,13 @@ public class AutoCrystal extends Module {
             if (!nearPlayer) continue;
 
             if (rotate.get()) {
-                float[] rots = RotationUtil.getRotations(mc.player.getEyePosition(), crystal.position());
-                RotationManager.INSTANCE.face(rots[0], rots[1]);
+                // Aim through this tick's movement packet; hit once the server has the look.
+                float[] rots = RotationUtil.getRotations(mc.player.getEyePosition(), crystal.getBoundingBox().getCenter());
+                RotationManager.INSTANCE.request(rots[0], rots[1], 110);
+                if (!RotationManager.INSTANCE.lookHits(crystal.getBoundingBox(), breakRange.asDouble())) {
+                    tickCounter = delay.asInt(); // the look lands this tick: try again next tick, not after the delay
+                    return;
+                }
             }
             mc.gameMode.attack(mc.player, crystal);
             mc.player.swing(InteractionHand.MAIN_HAND);
@@ -93,6 +98,10 @@ public class AutoCrystal extends Module {
                 for (int dz = -searchR; dz <= searchR; dz++) {
                     BlockPos candidate = origin.offset(dx, dy, dz);
                     if (!CombatUtil.isValidCrystalPos(candidate, mc.level)) continue;
+                    // A crystal cannot go where anyone stands. The best spot is usually right under
+                    // the target, so without this it picked that spot every tick and never placed.
+                    var space = new net.minecraft.world.phys.AABB(candidate.above()).expandTowards(0, 1, 0);
+                    if (!mc.level.getEntities((net.minecraft.world.entity.Entity) null, space).isEmpty()) continue;
 
                     Vec3 crystalPos = Vec3.atCenterOf(candidate).add(0, 1, 0);
                     if (crystalPos.distanceToSqr(mc.player.getEyePosition()) > placeSq) continue;
@@ -112,17 +121,25 @@ public class AutoCrystal extends Module {
 
         if (bestPos == null) return;
 
+        Vec3 point = Vec3.atCenterOf(bestPos).add(0, 0.5, 0);
+        if (rotate.get()) {
+            // Look at the top of the block, and place once the server has the look, at the point it sees.
+            float[] rots = RotationUtil.getRotations(mc.player.getEyePosition(), point);
+            RotationManager.INSTANCE.request(rots[0], rots[1], 105);
+            Vec3 eye = mc.player.getEyePosition();
+            var seen = new net.minecraft.world.phys.AABB(bestPos)
+                .clip(eye, eye.add(RotationManager.INSTANCE.serverLook().scale(placeRange.asDouble() + 1)));
+            if (seen.isEmpty() || Math.abs(seen.get().y - (bestPos.getY() + 1)) > 1e-5) {
+                tickCounter = delay.asInt();
+                return;
+            }
+            point = seen.get();
+        }
+
         int prevSlot = mc.player.getInventory().getSelectedSlot();
         InventoryUtil.switchToSlot(crystalSlot);
 
-        if (rotate.get()) {
-            Vec3 aim = Vec3.atCenterOf(bestPos).add(0, 0.5, 0);
-            float[] rots = RotationUtil.getRotations(mc.player.getEyePosition(), aim);
-            RotationManager.INSTANCE.face(rots[0], rots[1]);
-        }
-
-        var hit = new net.minecraft.world.phys.BlockHitResult(
-            Vec3.atCenterOf(bestPos).add(0, 0.5, 0), net.minecraft.core.Direction.UP, bestPos, false);
+        var hit = new net.minecraft.world.phys.BlockHitResult(point, net.minecraft.core.Direction.UP, bestPos, false);
         mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit);
         mc.player.swing(InteractionHand.MAIN_HAND);
 

@@ -3,7 +3,6 @@ package dev.inky.client.module.modules.combat;
 import dev.inky.client.core.setting.BooleanSetting;
 import dev.inky.client.core.setting.EnumSetting;
 import dev.inky.client.core.setting.NumberSetting;
-import dev.inky.client.event.events.TickEvent;
 import dev.inky.client.module.Category;
 import dev.inky.client.module.Module;
 import net.minecraft.world.phys.Vec3;
@@ -102,10 +101,15 @@ public class Velocity extends Module {
         return new Vec3(before.x + added.x * h, before.y + added.y * v, before.z + added.z * h);
     }
 
-    public void onEvent(TickEvent event) {
-        if (!pendingJump || mc.player == null) return;
+    /**
+     * Read while the keys are applied: press jump for Jump Reset. A real key press, so the server
+     * is told about the jump; calling the jump directly moved you without the key, which an
+     * anti-cheat replaying your keys (Grim) sees as movement that cannot happen.
+     */
+    public boolean consumeJump(net.minecraft.client.player.LocalPlayer p) {
+        if (!pendingJump) return false;
         pendingJump = false;
-        if (mc.player.onGround()) mc.player.jumpFromGround();
+        return isEnabled() && p.onGround();
     }
 
     public boolean blockEntityPush() { return isEnabled() && noEntityPush.get(); }

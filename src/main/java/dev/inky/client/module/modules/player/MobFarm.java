@@ -160,7 +160,9 @@ public class MobFarm extends Module {
         if (target == null || !readyWeapon(p)) return;
 
         float[] rots = RotationUtil.getEntityRotations(p, target);
-        RotationManager.INSTANCE.face(rots[0], rots[1]);
+        RotationManager.INSTANCE.request(rots[0], rots[1], 100);
+        // The look goes out in this tick's movement packet; hit once the server has it.
+        if (!RotationManager.INSTANCE.lookHits(target.getBoundingBox(), p.entityInteractionRange())) return;
         mc.gameMode.attack(p, target);
         p.swing(InteractionHand.MAIN_HAND);
         recentHits.put(target.getId(), ticks);

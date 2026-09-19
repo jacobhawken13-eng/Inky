@@ -100,8 +100,10 @@ public class Surround extends Module {
             if (side == null) continue;
 
             if (!switched) { InventoryUtil.switchToSlot(slot); switched = true; }
-            BlockUtil.placeAgainst(place, side);
-            placed++;
+            // Looking at the face it clicks, and only once the server has that look: one block a
+            // tick, as each placement needs its own look.
+            if (BlockUtil.placeLegit(place, 85)) placed++;
+            break;
         }
 
         if (switched) InventoryUtil.switchToSlot(prevSlot);

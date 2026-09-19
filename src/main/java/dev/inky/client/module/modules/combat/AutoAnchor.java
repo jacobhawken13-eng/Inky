@@ -63,7 +63,12 @@ public class AutoAnchor extends Module {
 
         Vec3 aim = Vec3.atCenterOf(anchor).add(0, 0.5, 0);
         float[] rots = RotationUtil.getRotations(mc.player.getEyePosition(), aim);
-        RotationManager.INSTANCE.face(rots[0], rots[1]);
+        RotationManager.INSTANCE.request(rots[0], rots[1], 105);
+        // Click once the server has the look, at the point on the anchor's top it sees.
+        Vec3 eye = mc.player.getEyePosition();
+        var seen = new net.minecraft.world.phys.AABB(anchor).clip(eye, eye.add(RotationManager.INSTANCE.serverLook().scale(range.asDouble() + 1)));
+        if (seen.isEmpty() || Math.abs(seen.get().y - (anchor.getY() + 1)) > 1e-5) { ticks = delay.asInt(); return; }
+        aim = seen.get();
 
         int prev = mc.player.getInventory().getSelectedSlot();
         InventoryUtil.switchToSlot(slot);

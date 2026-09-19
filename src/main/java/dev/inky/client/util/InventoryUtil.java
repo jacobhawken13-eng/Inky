@@ -1,7 +1,6 @@
 package dev.inky.client.util;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -61,9 +60,9 @@ public final class InventoryUtil {
         if (mc.player == null || slot < 0 || slot > 8) return;
         if (mc.player.getInventory().getSelectedSlot() == slot) return;
         mc.player.getInventory().setSelectedSlot(slot);
-        if (mc.player.connection != null) {
-            mc.player.connection.send(new ServerboundSetCarriedItemPacket(slot));
-        }
+        // Through the game mode, which remembers what the server has: sending the packet here as
+        // well made the game send it again before the next click, a repeat anti-cheats flag.
+        if (mc.gameMode != null) ((dev.inky.client.mixin.MultiPlayerGameModeInvoker) mc.gameMode).inky$ensureHasSentCarriedItem();
     }
 
     /**

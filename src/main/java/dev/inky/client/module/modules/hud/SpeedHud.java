@@ -9,7 +9,7 @@ import net.minecraft.world.phys.Vec3;
 public class SpeedHud extends HudModule {
 
     public SpeedHud() {
-        super("Speed", "Horizontal speed in blocks per second", Anchor.TOP_LEFT, 4, 104);
+        super("Speedometer", "Horizontal speed in blocks per second", Anchor.TOP_LEFT, 4, 104);
     }
 
     @Override

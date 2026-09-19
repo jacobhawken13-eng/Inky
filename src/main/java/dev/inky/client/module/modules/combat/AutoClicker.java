@@ -38,6 +38,10 @@ public class AutoClicker extends Module {
         if (rightClick.get()) {
             if (mc.gameMode != null) mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND);
         } else if (mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult hit) {
+            if (Criticals.INSTANCE != null && !Criticals.INSTANCE.allowAttack(hit.getEntity())) {
+                lastClick = 0; // not a click spent: hit on the way down
+                return;
+            }
             if (mc.gameMode != null) mc.gameMode.attack(mc.player, hit.getEntity());
             mc.player.swing(InteractionHand.MAIN_HAND);
         } else {
