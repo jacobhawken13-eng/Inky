@@ -43,13 +43,13 @@ public class GuiLayout {
                 Files.readString(FILE), new TypeToken<HashMap<String, int[]>>() {}.getType());
             if (loaded != null) positions = loaded;
         } catch (Exception e) {
-            InkyClient.LOG.error("Failed to load GUI layout", e);
+            dev.inky.client.core.SafeFiles.keepBroken(FILE, e); // before the next save replaces it
         }
     }
 
     public void save() {
         try {
-            Files.writeString(FILE, gson.toJson(positions));
+            dev.inky.client.core.SafeFiles.writeString(FILE, gson.toJson(positions));
         } catch (Exception e) {
             InkyClient.LOG.error("Failed to save GUI layout", e);
         }

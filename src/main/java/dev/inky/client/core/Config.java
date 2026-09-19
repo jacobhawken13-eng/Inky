@@ -116,7 +116,7 @@ public class Config {
         }
 
         try {
-            Files.writeString(file, gson.toJson(root));
+            SafeFiles.writeString(file, gson.toJson(root));
         } catch (IOException e) {
             InkyClient.LOG.error("Failed to save config", e);
         }
@@ -160,10 +160,16 @@ public class Config {
                 // could turn modules on but never off, so loading profile B left everything
                 // profile A had enabled still running.
                 boolean enabled = modObj.has("enabled") && modObj.get("enabled").getAsBoolean();
-                module.setEnabled(enabled && !module.isHoldMode()); // hold modules are momentary
+                try {
+                    module.setEnabled(enabled && !module.isHoldMode()); // hold modules are momentary
+                } catch (RuntimeException failed) {
+                    // One module failing to switch on no longer stops every module after it loading.
+                    InkyClient.LOG.error("Could not switch {} {} from the config", module.getName(), enabled ? "on" : "off", failed);
+                }
             }
         } catch (Exception e) {
-            InkyClient.LOG.error("Failed to load config", e);
+            // Kept before the next save (at most a second away) writes the defaults over it.
+            SafeFiles.keepBroken(file, e);
         }
     }
 }

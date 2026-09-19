@@ -63,7 +63,7 @@ public class FriendManager {
             friends.clear();
             arr.forEach(e -> friends.add(e.getAsString().toLowerCase(Locale.ROOT)));
         } catch (Exception e) {
-            InkyClient.LOG.error("Failed to load friends", e);
+            dev.inky.client.core.SafeFiles.keepBroken(FILE, e); // before the next save replaces it
         }
     }
 
@@ -71,7 +71,7 @@ public class FriendManager {
         JsonArray arr = new JsonArray();
         friends.forEach(f -> arr.add(new JsonPrimitive(f)));
         try {
-            Files.writeString(FILE, gson.toJson(arr));
+            dev.inky.client.core.SafeFiles.writeString(FILE, gson.toJson(arr));
         } catch (Exception e) {
             InkyClient.LOG.error("Failed to save friends", e);
         }

@@ -143,7 +143,7 @@ public class Mine extends BaritoneTask {
                 if (id != null) custom.add(id);
             }
         } catch (Exception e) {
-            InkyClient.LOG.error("Failed to load Baritone mine blocks", e);
+            dev.inky.client.core.SafeFiles.keepBroken(FILE, e); // before the next save replaces it
         }
     }
 
@@ -153,7 +153,7 @@ public class Mine extends BaritoneTask {
         custom.forEach(list::add);
         root.add("mine", list);
         try {
-            Files.writeString(FILE, new GsonBuilder().setPrettyPrinting().create().toJson(root));
+            dev.inky.client.core.SafeFiles.writeString(FILE, new GsonBuilder().setPrettyPrinting().create().toJson(root));
         } catch (Exception e) {
             InkyClient.LOG.error("Failed to save Baritone mine blocks", e);
         }

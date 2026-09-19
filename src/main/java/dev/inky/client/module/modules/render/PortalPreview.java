@@ -307,8 +307,21 @@ public class PortalPreview extends Module {
                 known.put(e.getKey(), set);
             }
         } catch (Exception e) {
-            InkyClient.LOG.error("Failed to load remembered portals", e);
+            dev.inky.client.core.SafeFiles.keepBroken(FILE, e); // before the next save replaces it
         }
+    }
+
+    /** Moves the portals remembered under a world's old key to its new one (see WaypointManager.worldKey). */
+    public void renameWorld(String from, String to) {
+        load();
+        for (String key : new java.util.ArrayList<>(known.keySet())) {
+            if (!key.startsWith(from + "|")) continue;
+            String renamed = to + key.substring(from.length());
+            if (known.containsKey(renamed)) continue;
+            known.put(renamed, known.remove(key));
+            dirty = true;
+        }
+        save();
     }
 
     private void save() {
@@ -322,7 +335,7 @@ public class PortalPreview extends Module {
             root.add(key, list);
         });
         try {
-            Files.writeString(FILE, new GsonBuilder().create().toJson(root));
+            dev.inky.client.core.SafeFiles.writeString(FILE, new GsonBuilder().create().toJson(root));
         } catch (Exception e) {
             InkyClient.LOG.error("Failed to save remembered portals", e);
         }

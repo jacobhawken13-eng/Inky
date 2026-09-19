@@ -20,9 +20,10 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Saved locations, kept separately for each server (by address) or singleplayer world (by name),
- * and tagged with their dimension. A waypoint can be hidden without deleting it. Persisted to
- * inky-waypoints.json.
+ * Saved locations, kept separately for each server (by address) or singleplayer world (by its save
+ * folder), and tagged with their dimension. A name is unique within a dimension, so a Nether
+ * "home" and an Overworld "home" are two waypoints. A waypoint can be hidden without deleting it.
+ * Persisted to inky-waypoints.json.
  */
 public final class WaypointManager {
 
@@ -46,14 +47,75 @@ public final class WaypointManager {
 
     private WaypointManager() {}
 
-    /** Identifies the current server or singleplayer world. */
+    /** The singleplayer server {@link #singleKey} belongs to. */
+    private static java.lang.ref.WeakReference<Object> singleFor = new java.lang.ref.WeakReference<>(null);
+    private static String singleKey;
+
+    /**
+     * Identifies the current server or singleplayer world. Also names the world's folder of maps
+     * and remembered ores, and keys remembered portals.
+     *
+     * <p>A singleplayer world is known by its save folder, which is unique. It used to be known by
+     * its display name, so two worlds both called "New World" shared one set of waypoints, one map
+     * and one ore memory. What was saved under the old name is carried over the first time
+     * ({@link #carryOver}).
+     */
     public static String worldKey() {
         Minecraft mc = Minecraft.getInstance();
         ServerData server = mc.getCurrentServer();
         if (server != null && server.ip != null) return "server:" + server.ip.toLowerCase(Locale.ROOT);
         var single = mc.getSingleplayerServer();
-        if (single != null) return "world:" + single.getWorldData().getLevelName();
-        return "unknown";
+        if (single == null) return "unknown";
+        if (singleFor.get() != single) {
+            Path folder = single.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toAbsolutePath().normalize();
+            singleKey = "world:" + folder.getFileName();
+            singleFor = new java.lang.ref.WeakReference<>(single);
+            INSTANCE.carryOver(folder, "world:" + single.getWorldData().getLevelName(), singleKey);
+        }
+        return singleKey;
+    }
+
+    /**
+     * Moves what was saved under a world's old, name-based key to its folder-based one: its
+     * waypoints, its map and ore memory folder, and its remembered portals. Skipped when a world
+     * with a folder of that very name exists, since the old data is then that world's (and the key
+     * is unchanged for it), and when the new key already has data.
+     */
+    private void carryOver(Path folder, String oldKey, String newKey) {
+        if (oldKey.equals(newKey)) return;
+        String name = oldKey.substring("world:".length());
+        try {
+            Path saves = folder.getParent();
+            if (saves != null && Files.isDirectory(saves.resolve(name))) return;
+        } catch (java.nio.file.InvalidPathException ignored) {
+            // A name that cannot be a folder cannot belong to another world's folder either.
+        }
+
+        ensureLoaded();
+        if (!byWorld.containsKey(newKey) && byWorld.containsKey(oldKey)) {
+            byWorld.put(newKey, byWorld.remove(oldKey));
+            save();
+            InkyClient.LOG.info("Waypoints of {} moved to {}", oldKey, newKey);
+        }
+
+        Path maps = FabricLoader.getInstance().getConfigDir().resolve("inky-map");
+        Path from = maps.resolve(safeFolder(oldKey)), to = maps.resolve(safeFolder(newKey));
+        if (Files.isDirectory(from) && !Files.exists(to)) {
+            try {
+                Files.move(from, to);
+                InkyClient.LOG.info("Map and ore memory of {} moved to {}", oldKey, newKey);
+            } catch (java.io.IOException e) {
+                InkyClient.LOG.warn("Could not move the map of {} to {}", oldKey, newKey, e);
+            }
+        }
+
+        var portals = dev.inky.client.module.modules.render.PortalPreview.INSTANCE;
+        if (portals != null) portals.renameWorld(oldKey, newKey);
+    }
+
+    /** The folder name MapStore and OreMemory use for a world key. */
+    private static String safeFolder(String key) {
+        return key.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]", "_");
     }
 
     /** The current dimension id, such as minecraft:overworld. */
@@ -83,19 +145,33 @@ public final class WaypointManager {
         return out;
     }
 
-    /** The waypoint with this name (ignoring case) in the current world, or null. */
+    /**
+     * The waypoint with this name (ignoring case) in the current world, or null. The one in the
+     * dimension you are in comes first, as the same name can be used once in each dimension.
+     */
     public Waypoint find(String name) {
-        for (Waypoint w : current()) if (w.name().equalsIgnoreCase(name)) return w;
-        return null;
+        String dim = dimension();
+        Waypoint elsewhere = null;
+        for (Waypoint w : current()) {
+            if (!w.name().equalsIgnoreCase(name)) continue;
+            if (w.dimension().equals(dim)) return w;
+            if (elsewhere == null) elsewhere = w;
+        }
+        return elsewhere;
     }
 
-    /** Adds or replaces (by name, ignoring case) a waypoint in the current world and dimension. */
+    /**
+     * Adds or replaces (by name, ignoring case) a waypoint in the current world and dimension.
+     * Only a waypoint of that name in this dimension is replaced: dying in the Nether used to
+     * delete your Overworld "Death" waypoint, and a Nether "home" your Overworld one.
+     */
     public Waypoint add(String name, int x, int y, int z, boolean death) {
         ensureLoaded();
         List<Waypoint> list = byWorld.computeIfAbsent(worldKey(), k -> new ArrayList<>());
-        list.removeIf(w -> w.name().equalsIgnoreCase(name));
+        String dim = dimension();
+        list.removeIf(w -> w.name().equalsIgnoreCase(name) && w.dimension().equals(dim));
         int color = death ? DEATH_COLOR : COLORS[Math.floorMod(list.size(), COLORS.length)];
-        Waypoint wp = new Waypoint(name, x, y, z, dimension(), color, death, false);
+        Waypoint wp = new Waypoint(name, x, y, z, dim, color, death, false);
         list.add(wp);
         save();
         return wp;
@@ -120,16 +196,14 @@ public final class WaypointManager {
     public boolean setHidden(String name, boolean hidden) {
         ensureLoaded();
         List<Waypoint> list = byWorld.get(worldKey());
-        if (list == null) return false;
-        for (int i = 0; i < list.size(); i++) {
-            if (!list.get(i).name().equalsIgnoreCase(name)) continue;
-            if (list.get(i).hidden() != hidden) {
-                list.set(i, list.get(i).withHidden(hidden));
-                save();
-            }
-            return true;
+        Waypoint target = find(name); // the one in this dimension first
+        int i = list == null || target == null ? -1 : list.indexOf(target);
+        if (i < 0) return false;
+        if (target.hidden() != hidden) {
+            list.set(i, target.withHidden(hidden));
+            save();
         }
-        return false;
+        return true;
     }
 
     /** Shows or hides every waypoint of the current world. */
@@ -146,10 +220,12 @@ public final class WaypointManager {
         if (changed) save();
     }
 
+    /** Removes the waypoint {@link #find} gives for this name: the one in this dimension first. */
     public boolean remove(String name) {
         ensureLoaded();
         List<Waypoint> list = byWorld.get(worldKey());
-        if (list == null || !list.removeIf(w -> w.name().equalsIgnoreCase(name))) return false;
+        Waypoint target = find(name);
+        if (list == null || target == null || !list.remove(target)) return false;
         save();
         return true;
     }
@@ -170,22 +246,69 @@ public final class WaypointManager {
         try {
             JsonObject root = gson.fromJson(Files.readString(FILE), JsonObject.class);
             if (root == null) return;
+            RuntimeException skipped = null;
             for (Map.Entry<String, JsonElement> world : root.entrySet()) {
                 List<Waypoint> list = new ArrayList<>();
+                if (!world.getValue().isJsonArray()) continue;
                 for (JsonElement e : world.getValue().getAsJsonArray()) {
-                    JsonObject o = e.getAsJsonObject();
-                    list.add(new Waypoint(
-                        o.get("name").getAsString(),
-                        o.get("x").getAsInt(), o.get("y").getAsInt(), o.get("z").getAsInt(),
-                        o.has("dimension") ? o.get("dimension").getAsString() : "minecraft:overworld",
-                        o.has("color") ? o.get("color").getAsInt() : COLORS[0],
-                        o.has("death") && o.get("death").getAsBoolean(),
-                        o.has("hidden") && o.get("hidden").getAsBoolean()));
+                    // One malformed waypoint loses only itself, not the whole file.
+                    Waypoint w = parse(e);
+                    if (w != null) list.add(w);
+                    else skipped = new IllegalArgumentException("malformed waypoint in " + world.getKey() + ": " + e);
                 }
                 byWorld.put(world.getKey(), list);
             }
+            if (skipped != null) SafeFiles.keepBroken(FILE, skipped); // the file as it was, before a save drops those
         } catch (Exception e) {
-            InkyClient.LOG.error("Failed to load waypoints", e);
+            // Could not be read as a whole: keep it before the next waypoint is saved over it, and
+            // take back every waypoint up to the damage (a file cut off by a crash mid-save is fine
+            // up to the cut).
+            SafeFiles.keepBroken(FILE, e);
+            byWorld.clear();
+            int recovered = recoverUpToDamage();
+            if (recovered > 0) {
+                InkyClient.LOG.info("Recovered {} waypoints from the damaged file", recovered);
+                InkyClient.NOTIFICATIONS.push("Recovered " + recovered + " waypoints from the damaged file", true);
+            }
+        }
+    }
+
+    /** Reads waypoints one by one until the file stops making sense. Returns how many it got. */
+    private int recoverUpToDamage() {
+        int count = 0;
+        try (var reader = new com.google.gson.stream.JsonReader(new java.io.StringReader(Files.readString(FILE)))) {
+            reader.setStrictness(com.google.gson.Strictness.LENIENT);
+            reader.beginObject();
+            while (reader.hasNext()) {
+                String world = reader.nextName();
+                List<Waypoint> list = byWorld.computeIfAbsent(world, k -> new ArrayList<>());
+                reader.beginArray();
+                while (reader.hasNext()) {
+                    JsonElement e = com.google.gson.JsonParser.parseReader(reader);
+                    Waypoint w = parse(e);
+                    if (w != null) { list.add(w); count++; }
+                }
+                reader.endArray();
+            }
+        } catch (Exception damage) {
+            // Reached the damage: everything before it is in.
+        }
+        return count;
+    }
+
+    /** One waypoint from the file, or null when the entry is malformed. */
+    private static Waypoint parse(JsonElement e) {
+        try {
+            JsonObject o = e.getAsJsonObject();
+            return new Waypoint(
+                o.get("name").getAsString(),
+                o.get("x").getAsInt(), o.get("y").getAsInt(), o.get("z").getAsInt(),
+                o.has("dimension") ? o.get("dimension").getAsString() : "minecraft:overworld",
+                o.has("color") ? o.get("color").getAsInt() : COLORS[0],
+                o.has("death") && o.get("death").getAsBoolean(),
+                o.has("hidden") && o.get("hidden").getAsBoolean());
+        } catch (RuntimeException bad) {
+            return null;
         }
     }
 
@@ -208,7 +331,7 @@ public final class WaypointManager {
             root.add(world.getKey(), arr);
         }
         try {
-            Files.writeString(FILE, gson.toJson(root));
+            SafeFiles.writeString(FILE, gson.toJson(root));
         } catch (Exception e) {
             InkyClient.LOG.error("Failed to save waypoints", e);
         }
