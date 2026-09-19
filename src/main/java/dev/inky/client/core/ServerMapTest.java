@@ -90,6 +90,10 @@ public final class ServerMapTest {
             case 1040 -> xray.debugResetVerdict();
             case 1140 -> log(mc, "after burying fake diamonds: verdict " + xray.verdict() + " (expected FAKE_ORES), exposed only "
                 + xray.exposedOnly() + " (expected true)");
+            // Paper's anti-xray sends the real blocks around one that changes; a block update is always real.
+            case 1145 -> cmd(mc, "setblock 40 -60 40 minecraft:diamond_ore");
+            case 1155 -> log(mc, "buried diamond sent in a block update: confirmed real "
+                + xray.confirmedReal(new net.minecraft.core.BlockPos(40, -60, 40)) + " (expected true)");
             case 1160 -> {
                 log(mc, "done");
                 stopped = true;

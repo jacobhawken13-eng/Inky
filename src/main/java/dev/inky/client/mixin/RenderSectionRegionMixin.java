@@ -3,7 +3,7 @@ package dev.inky.client.mixin;
 import dev.inky.client.module.modules.render.XRay;
 import net.minecraft.client.renderer.chunk.RenderSectionRegion;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
@@ -28,9 +28,6 @@ public class RenderSectionRegionMixin {
     @Unique
     private static final ThreadLocal<Boolean> INKY$REAL = ThreadLocal.withInitial(() -> false);
 
-    @Unique
-    private static final Direction[] INKY$DIRECTIONS = Direction.values();
-
     @Inject(method = "getBlockState", at = @At("RETURN"), cancellable = true)
     private void inky$xrayBlock(BlockPos pos, CallbackInfoReturnable<BlockState> cir) {
         if (INKY$REAL.get()) return;
@@ -39,10 +36,27 @@ public class RenderSectionRegionMixin {
         if (dev.inky.client.module.modules.misc.StreamProof.active()) return; // stream-safe: ores are boxed on the hidden overlay instead
 
         BlockState state = cir.getReturnValue();
-        if (!xray.shouldRender(state.getBlock()) || (xray.exposedOnly() && !inky$exposed(pos))) {
+        Block block = state.getBlock();
+        if (!xray.shouldRender(block) || (xray.exposedOnly() && !inky$isReal(pos, block))) {
             cir.setReturnValue(Blocks.AIR.defaultBlockState());
         }
     }
+
+    /**
+     * On a server that fakes ores: revealed by the server, or neither one of a layer of fakes
+     * (engine mode 3) nor anywhere but next to real air. Fake air, as scattered single blocks
+     * (engine mode 2) or whole layers (mode 3), would otherwise make the fakes look exposed.
+     */
+    @Unique
+    private boolean inky$isReal(BlockPos pos, Block block) {
+        if (XRay.INSTANCE.confirmedReal(pos)) return true;
+        if (inky$filter == null) inky$filter = new XRay.FakeFilter(this::inky$real);
+        return inky$filter.looksReal(pos, block);
+    }
+
+    /** Caches for the fake check; this region is a snapshot built for one rebuild on one thread. */
+    @Unique
+    private XRay.FakeFilter inky$filter;
 
     @Inject(method = "getFluidState", at = @At("RETURN"), cancellable = true)
     private void inky$xrayFluid(BlockPos pos, CallbackInfoReturnable<FluidState> cir) {
@@ -63,13 +77,5 @@ public class RenderSectionRegionMixin {
         } finally {
             INKY$REAL.set(false);
         }
-    }
-
-    @Unique
-    private boolean inky$exposed(BlockPos pos) {
-        for (Direction d : INKY$DIRECTIONS) {
-            if (inky$real(pos.relative(d)).isAir()) return true;
-        }
-        return false;
     }
 }

@@ -167,6 +167,8 @@ public final class OreMemory {
         } catch (IOException e) {
             InkyClient.LOG.warn("Could not read ore memory {}", file, e);
         }
+        int dropped = dropFakeChunks();
+        if (dropped > 0) InkyClient.LOG.info("Ore memory: forgot {} saved chunks full of fake ores", dropped);
     }
 
     private static String safe(String s) {
@@ -181,6 +183,35 @@ public final class OreMemory {
         if (old != null) count -= old.size();
         count += found.size();
         if (old == null ? !found.isEmpty() : !old.equals(found)) dirty = true;
+    }
+
+    /**
+     * Forgets every chunk whose remembered blocks can only be anti-xray fakes: more diamonds and
+     * debris than vanilla ever buries in one chunk, or half a 16x16 layer of a single ore. They
+     * get in when fakes are remembered before the server is caught faking them. Returns how many
+     * chunks were dropped.
+     */
+    public int dropFakeChunks() {
+        it.unimi.dsi.fastutil.longs.LongArrayList fake = new it.unimi.dsi.fastutil.longs.LongArrayList();
+        it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap perLayer = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+        for (var e : chunks.long2ObjectEntrySet()) {
+            int rare = 0, run = 0;
+            perLayer.clear();
+            for (Long2ByteMap.Entry b : e.getValue().long2ByteEntrySet()) {
+                byte type = b.getByteValue();
+                if (type == Ore.DIAMOND.ordinal() || type == Ore.DEBRIS.ordinal()) rare++;
+                if (type == Ore.CONTAINER.ordinal() || type == Ore.SPAWNER.ordinal()) continue;
+                run = Math.max(run, perLayer.addTo(((long) BlockPos.getY(b.getLongKey()) << 8) | type, 1) + 1);
+            }
+            if (rare > 100 || run >= 128) fake.add(e.getLongKey());
+        }
+        for (int i = 0; i < fake.size(); i++) {
+            Long2ByteOpenHashMap old = chunks.remove(fake.getLong(i));
+            veins.remove(fake.getLong(i));
+            count -= old.size();
+        }
+        if (!fake.isEmpty()) dirty = true;
+        return fake.size();
     }
 
     public void forEach(BiConsumer<Long, Ore> action) {

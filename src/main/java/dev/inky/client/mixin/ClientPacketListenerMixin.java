@@ -2,10 +2,14 @@ package dev.inky.client.mixin;
 
 import dev.inky.client.module.modules.combat.Velocity;
 import dev.inky.client.module.modules.movement.Phase;
+import dev.inky.client.module.modules.render.XRay;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
+import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
@@ -15,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Velocity (anti knockback) and Phase hooks on incoming packets.
+ * Velocity (anti knockback), Phase and XRay hooks on incoming packets.
  *
  * <p>Both knockback handlers first run on the network thread, where vanilla immediately
  * reschedules them onto the main thread, and then run again there. The HEAD capture only records
@@ -75,5 +79,26 @@ public class ClientPacketListenerMixin {
     private void inky$phaseCorrection(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
         Phase phase = Phase.INSTANCE;
         if (phase != null) phase.onServerCorrection();
+    }
+
+    // XRay: blocks the server sends after the chunk are real, even where its anti-xray faked the
+    // chunk. Recorded at HEAD on the main thread, before the mesh rebuild the update triggers.
+
+    @Inject(method = "handleBlockUpdate", at = @At("HEAD"))
+    private void inky$xrayBlockUpdate(ClientboundBlockUpdatePacket packet, CallbackInfo ci) {
+        XRay xray = XRay.INSTANCE;
+        if (xray != null && Minecraft.getInstance().isSameThread()) xray.onServerBlock(packet.getPos(), packet.getBlockState());
+    }
+
+    @Inject(method = "handleChunkBlocksUpdate", at = @At("HEAD"))
+    private void inky$xraySectionUpdate(ClientboundSectionBlocksUpdatePacket packet, CallbackInfo ci) {
+        XRay xray = XRay.INSTANCE;
+        if (xray != null && Minecraft.getInstance().isSameThread()) packet.runUpdates(xray::onServerBlock);
+    }
+
+    @Inject(method = "handleLevelChunkWithLight", at = @At("HEAD"))
+    private void inky$xrayChunk(ClientboundLevelChunkWithLightPacket packet, CallbackInfo ci) {
+        XRay xray = XRay.INSTANCE;
+        if (xray != null && Minecraft.getInstance().isSameThread()) xray.onChunkData(packet.getX(), packet.getZ());
     }
 }
