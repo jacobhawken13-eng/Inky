@@ -89,6 +89,7 @@ public class ModuleManager {
         register(new NoFall());
         register(new NoSlow());
         register(new Phase());
+        register(new ClickTP());
         register(new SafeWalk());
         register(new Scaffold());
         register(new Speed());
@@ -111,6 +112,14 @@ public class ModuleManager {
         register(new HoleESP());
         register(new ItemESP());
         register(new LogoutSpots());
+        register(new dev.inky.client.module.modules.render.Reveal());
+        register(new MobInfo());
+        register(new LightLeak());
+        register(new ItemPeek());
+        register(new EndPortalFinder());
+        register(new Hologram());
+        register(new dev.inky.client.module.modules.render.CornerTool());
+        register(new dev.inky.client.module.modules.render.BarrierView());
         register(new Prediction());
         register(new Nametags());
         register(new NoRender());
@@ -132,6 +141,8 @@ public class ModuleManager {
         register(new AutoLog());
         register(new AutoTool());
         register(new ChestSorter());
+        register(new EnchantOracle());
+        register(new EnchantForge());
         register(new GhostHand());
         register(new dev.inky.client.module.modules.player.MobFarm());
         register(new dev.inky.client.module.modules.player.WaterBreathing());
@@ -149,6 +160,7 @@ public class ModuleManager {
         register(new dev.inky.client.module.modules.hud.Minimap());
         register(new PingHud());
         register(new PotionsHud());
+        register(new dev.inky.client.module.modules.hud.HiddenPlayersHud());
         register(new SessionHud());
         register(new SpeedHud());
         register(new TargetHud());
@@ -162,6 +174,9 @@ public class ModuleManager {
         register(new StreamProof());
         register(new PlayerAlert());
         register(new AntiCheatAware());
+        register(new ServerScanner());
+        register(new BrandSpoof());
+        register(new PacketControl());
 
         // --- Baritone (only when a Baritone jar is in the mods folder) ---
         if (dev.inky.client.baritone.BaritoneBridge.available()) {

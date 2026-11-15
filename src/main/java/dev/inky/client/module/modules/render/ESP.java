@@ -29,6 +29,11 @@ import java.util.List;
  * <p>Ideas from Meteor's ESP: colour by type, by health or by distance; highlight the current
  * combat target; fade boxes out when an entity is right next to you; dropped items and end
  * crystals as well as mobs.
+ *
+ * <p>A server only sends entities within its tracking range (48 blocks on a default Spigot or
+ * Paper server), however far you can see. Beyond that nothing arrives, so nothing can be drawn;
+ * what can be done is to keep a fading "last seen" box where each one was when the server
+ * stopped sending it.
  */
 public class ESP extends Module {
 
@@ -51,6 +56,10 @@ public class ESP extends Module {
     public final NumberSetting<Float> fadeDistance = register(new NumberSetting<>("Fade Distance",
         "Boxes fade out when closer than this many blocks (0 = never)", 2f, 0f, 8f));
     public final NumberSetting<Float> range = register(new NumberSetting<>("Range", "Render range", 64f, 10f, 256f));
+    public final BooleanSetting lastSeen = register(new BooleanSetting("Last Seen",
+        "When the server stops sending something because it went out of its range, keep a fading box where it was", true));
+    public final NumberSetting<Integer> lastSeenTime = register(new NumberSetting<>("Last Seen Time",
+        "Seconds a last-seen box stays", 60, 5, 600));
 
     public final ColorSetting playerColor  = register(new ColorSetting("Player Colour", "Box colour for players", 0xFFFF6B6B));
     public final ColorSetting friendColor  = register(new ColorSetting("Friend Colour", "Box colour for friends", 0xFF5CE68C));
@@ -70,6 +79,61 @@ public class ESP extends Module {
         crystalColor.visibleWhen(crystals::get);
         targetColor.visibleWhen(highlightTarget::get);
         fillAlpha.visibleWhen(() -> boxMode.getValue() == BoxMode.FILLED || boxMode.getValue() == BoxMode.BOTH);
+        lastSeenTime.visibleWhen(lastSeen::get);
+    }
+
+    // -- Last seen ---------------------------------------------------------------------------------
+
+    private record Seen(java.util.UUID id, AABB box, int argb, double dist, boolean alive, long time) {}
+
+    /** Everything drawn last tick, by entity id. */
+    private java.util.Map<Integer, Seen> tracked = new java.util.HashMap<>();
+    /** Out-of-range entities, by UUID, where they were last seen. */
+    private final java.util.Map<java.util.UUID, Seen> gone = new java.util.LinkedHashMap<>();
+    /** Closer than this when it vanished, it more likely died, despawned or was picked up. */
+    private static final double OUT_OF_RANGE = 20;
+
+    @Override
+    protected void onDisable() {
+        tracked.clear();
+        gone.clear();
+    }
+
+    @Override
+    public void onWorldChanged() {
+        tracked.clear();
+        gone.clear();
+    }
+
+    public void onEvent(dev.inky.client.event.events.TickEvent event) {
+        if (mc.player == null || mc.level == null) return;
+        long now = System.currentTimeMillis();
+        java.util.Map<Integer, Seen> current = new java.util.HashMap<>();
+        if (lastSeen.get()) {
+            for (Entity entity : mc.level.entitiesForRendering()) {
+                if (entity == mc.player || !(entity instanceof LivingEntity living) || !typeAllowed(entity)) continue;
+                // Monsters and the like despawn on their own far from players: one vanishing is no sign of range.
+                if (entity instanceof net.minecraft.world.entity.Mob && !entity.getType().getCategory().isPersistent() && !entity.hasCustomName()) continue;
+                double dist = mc.player.distanceTo(entity);
+                boolean alive = living.isAlive() && living.getHealth() > 0 && living.deathTime == 0;
+                current.put(entity.getId(), new Seen(entity.getUUID(), entity.getBoundingBox(), colorFor(entity, dist), dist, alive, now));
+                gone.remove(entity.getUUID()); // back in range
+            }
+            // Gone since last tick while alive and far off: the server stopped sending it.
+            for (var e : tracked.entrySet()) {
+                if (current.containsKey(e.getKey())) continue;
+                Seen s = e.getValue();
+                if (s.alive() && s.dist() >= OUT_OF_RANGE) gone.put(s.id(), s);
+            }
+        }
+        tracked = current;
+        long life = lastSeenTime.asInt() * 1000L;
+        gone.values().removeIf(s -> now - s.time() > life);
+    }
+
+    /** Last-seen boxes now drawn, for tests. */
+    public int lastSeenCount() {
+        return gone.size();
     }
 
     private record Target(AABB box, int argb, float alpha) {}
@@ -101,6 +165,16 @@ public class ESP extends Module {
                 lerp.x - entity.getX() - cam.x, lerp.y - entity.getY() - cam.y, lerp.z - entity.getZ() - cam.z);
             int argb = entity == target ? targetColor.argb() : colorFor(entity, Math.sqrt(distSq));
             targets.add(new Target(box, argb, alpha));
+        }
+        if (lastSeen.get() && !gone.isEmpty()) {
+            // Last-seen boxes: fainter, and fading out over their time.
+            long now = System.currentTimeMillis();
+            double life = lastSeenTime.asInt() * 1000.0;
+            for (var s : gone.values()) {
+                if (mc.player.distanceToSqr(s.box().getCenter()) > rangeSq) continue;
+                float a = (float) Math.max(0.12, 0.55 * (1 - (now - s.time()) / life));
+                targets.add(new Target(s.box().move(-cam.x, -cam.y, -cam.z), s.argb(), a));
+            }
         }
         if (targets.isEmpty()) return;
 

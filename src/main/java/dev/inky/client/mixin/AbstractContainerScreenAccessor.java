@@ -15,4 +15,8 @@ public interface AbstractContainerScreenAccessor {
 
     @Accessor("imageWidth")
     int inky$imageWidth();
+
+    /** The slot the mouse is over, for EnchantOracle's prediction of whatever you point at. */
+    @Accessor("hoveredSlot")
+    net.minecraft.world.inventory.Slot inky$hoveredSlot();
 }

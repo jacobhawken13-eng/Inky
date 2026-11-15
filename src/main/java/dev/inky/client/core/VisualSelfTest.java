@@ -34,6 +34,11 @@ public final class VisualSelfTest {
                 run(mc, "fill 2 200 5 4 201 5 minecraft:diamond_ore");
                 run(mc, "fill -6 200 7 -6 202 7 minecraft:gold_ore");
                 run(mc, "setblock -5 200 7 minecraft:gold_ore");
+                // Common ores and a dark-coloured one, for their labels.
+                run(mc, "fill 6 200 9 7 200 9 minecraft:iron_ore");
+                run(mc, "fill -8 200 10 -7 201 10 minecraft:coal_ore");
+                run(mc, "setblock 5 202 11 minecraft:lapis_ore");
+                run(mc, "setblock -1 200 11 minecraft:spawner");
                 run(mc, "tp @s -0.5 200 -1.5 0 25");
                 run(mc, "item replace entity @s weapon.mainhand with minecraft:air");
                 InkyClient.MODULE_MANAGER.getByName("ChestESP").enable();

@@ -40,7 +40,11 @@ public final class Draw {
         BASE   ("inter",         "inter.ttf",      8f),
         LG     ("inter_lg",      "inter.ttf",      10f),
         BOLD   ("inter_bold",    "inter_bold.ttf", 8f),
-        BOLD_LG("inter_bold_lg", "inter_bold.ttf", 10f);
+        BOLD_LG("inter_bold_lg", "inter_bold.ttf", 10f),
+        /** Group headings, keycaps and value readouts. */
+        BOLD_SM("inter_bold_sm", "inter_bold.ttf", 7f),
+        /** The one large title: the module name on the ClickGUI's settings sheet. */
+        DISPLAY("inter_display", "inter_bold.ttf", 13f);
 
         /** Vanilla font provider base name, used only by the fallback path. */
         private final String base;
@@ -292,9 +296,13 @@ public final class Draw {
      * one texel to one screen pixel at any GUI scale.
      */
     public static void round(GuiGraphicsExtractor g, int x, int y, int w, int h, int r, int color) {
+        roundFixed(g, x, y, w, h, themed(r), color);
+    }
+
+    /** The same with the radius taken as given, whatever roundness the theme has. */
+    public static void roundFixed(GuiGraphicsExtractor g, int x, int y, int w, int h, int r, int color) {
         color = fade(color);
         if (w <= 0 || h <= 0 || (color >>> 24) == 0) return;
-        r = themed(r);
         float s = pixelScale();
         if (Math.abs(s - 1f) < 0.01f) { roundNative(g, x, y, w, h, r, color); return; }
         // Snap each edge separately so neighbouring shapes never gain or lose a seam pixel.
@@ -423,6 +431,44 @@ public final class Draw {
         round(g, x, y, d, d, d / 2, color);
     }
 
+    /** A true pill: fully round ends under any theme. */
+    public static void capsule(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
+        roundFixed(g, x, y, w, h, (h + 1) / 2, color);
+    }
+
+    /** A true circle under any theme. */
+    public static void circle(GuiGraphicsExtractor g, int x, int y, int d, int color) {
+        roundFixed(g, x, y, d, d, (d + 1) / 2, color);
+    }
+
+    /**
+     * A horizontal line of one even thickness wherever it is: whole screen pixels, about half a
+     * drawing unit. A one-unit fill at a fractional scale comes out two pixels thick in one place
+     * and three in another.
+     */
+    public static void hairline(GuiGraphicsExtractor g, int x0, int x1, int y, int color) {
+        color = fade(color);
+        if (x1 <= x0 || (color >>> 24) == 0) return;
+        float s = pixelScale();
+        int t = Math.max(1, Math.round(s * 0.5f)), ny = Math.round(y * s);
+        g.pose().pushMatrix();
+        g.pose().scale(1f / s, 1f / s);
+        g.fill(Math.round(x0 * s), ny, Math.round(x1 * s), ny + t, color);
+        g.pose().popMatrix();
+    }
+
+    /** The same, standing up. */
+    public static void hairlineV(GuiGraphicsExtractor g, int x, int y0, int y1, int color) {
+        color = fade(color);
+        if (y1 <= y0 || (color >>> 24) == 0) return;
+        float s = pixelScale();
+        int t = Math.max(1, Math.round(s * 0.5f)), nx = Math.round(x * s);
+        g.pose().pushMatrix();
+        g.pose().scale(1f / s, 1f / s);
+        g.fill(nx, Math.round(y0 * s), nx + t, Math.round(y1 * s), color);
+        g.pose().popMatrix();
+    }
+
     public static void border(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
         fill(g, x, y, x + w, y + 1, color);
         fill(g, x, y + h - 1, x + w, y + h, color);
@@ -470,9 +516,13 @@ public final class Draw {
 
     /** Soft shadow; {@code hollow} leaves the inside clear, otherwise it is filled. */
     public static void shadow(GuiGraphicsExtractor g, int x, int y, int w, int h, int r, int spread, int color, boolean hollow) {
+        shadowFixed(g, x, y, w, h, themed(r), spread, color, hollow);
+    }
+
+    /** The same with the radius taken as given, to go under a shape drawn with roundFixed. */
+    public static void shadowFixed(GuiGraphicsExtractor g, int x, int y, int w, int h, int r, int spread, int color, boolean hollow) {
         color = fade(color);
         if (w <= 0 || h <= 0 || (color >>> 24) == 0) return;
-        r = themed(r);
         float s = pixelScale();
         int nx = Math.round(x * s), ny = Math.round(y * s);
         int nw = Math.round((x + w) * s) - nx, nh = Math.round((y + h) * s) - ny;

@@ -77,6 +77,11 @@ public final class InventoryUtil {
         click(screenSlot, 40, ContainerInput.SWAP);
     }
 
+    /** Swaps a slot of the open menu with a hotbar slot (0-8), as pressing a number over it does. */
+    public static void swapWithHotbar(int screenSlot, int hotbar) {
+        click(screenSlot, hotbar, ContainerInput.SWAP);
+    }
+
     /** Shift-click, moving a stack between the container and the player inventory. */
     public static void quickMove(int screenSlot) {
         click(screenSlot, 0, ContainerInput.QUICK_MOVE);

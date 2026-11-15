@@ -59,17 +59,21 @@ public enum Theme {
         .styles(Header.AURORA, Select.FILL, Toggle.PILL, Slider.PILL, HudList.STRIP)
         .gradient()),
 
+    /**
+     * Near-black and charcoal with one signal red ("Redline", design-system/inky-clickgui). Red is
+     * kept for state, so it has no second gradient colour; accent2 is the brighter pressed red.
+     * Text steps are 17:1, 8:1 and 4.6:1 on the window; the red is 5:1.
+     */
     CARBON("Carbon", spec()
-        .accent(0xFFFF3B3B, 0xFFFF8A3B)
-        .window(0xFF101010, 0xF4101010)
-        .surfaces(0xFF171717, 0xFF1F1F1F, 0xFF2A2A2A, 0xFF303030)
-        .borders(0xFF2A2A2A, 0xFF3A3A3A, 0xFF2E2E2E, 0xFF9A9A9A)
-        .text(0xFFF2F2F2, 0xFFA3A3A3, 0xFF666666)
-        .lines(0x12FFFFFF, 0x1AFFFFFF, 0x2EFFFFFF)
-        .shadows(0xB0000000, 0xD0101010, 0x50000000)
+        .accent(0xFFE5484D, 0xFFFF6369)
+        .window(0xF70B0B0D, 0xE00B0B0D)
+        .surfaces(0xFF131316, 0xFF1A1A1E, 0xFF24242A, 0xFF2C2C33)
+        .borders(0xFF232329, 0xFF34343C, 0xFF2A2A30, 0xFF8E8E98)
+        .text(0xFFF3F3F5, 0xFFA6A6AF, 0xFF7C7C86)
+        .lines(0x14FFFFFF, 0x1CFFFFFF, 0x30FFFFFF)
+        .shadows(0xB8000000, 0xD60B0B0D, 0x50000000)
         .radius(0.5f).glow(0f, false)
-        .styles(Header.STRIPE, Select.BAR, Toggle.PILL, Slider.THIN, HudList.SIDEBAR)
-        .gradient());
+        .styles(Header.STRIPE, Select.BAR, Toggle.PILL, Slider.THIN, HudList.SIDEBAR));
 
     /** Effect behind the ClickGUI header. */
     public enum Header { PLAIN, GRADIENT, SCAN, AURORA, STRIPE }

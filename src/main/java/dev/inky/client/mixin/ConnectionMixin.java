@@ -1,10 +1,13 @@
 package dev.inky.client.mixin;
 
+import dev.inky.client.module.modules.misc.BrandSpoof;
+import dev.inky.client.module.modules.misc.PacketControl;
 import dev.inky.client.module.modules.movement.NoFall;
 import dev.inky.client.module.modules.player.AntiHunger;
 import io.netty.channel.ChannelFutureListener;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import org.spongepowered.asm.mixin.Mixin;
@@ -13,14 +16,15 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Outbound packet rewriting, for NoFall packet mode, Fly and AntiHunger, and noting the rotation
- * each movement packet tells the server.
+ * Outbound packet rewriting, for NoFall packet mode, Fly, AntiHunger and BrandSpoof, noting the
+ * rotation each movement packet tells the server, and PacketControl's hold on what goes out.
  *
  * <p>Every send overload funnels into the three-argument form, so that is the only target.
  * Movement packets are mutated in place rather than cancelled and re-sent. The old version
  * re-sent through {@code send} behind a re-entrancy flag that was never reset if the send threw,
  * which silently disabled both modules for the rest of the session; with nothing re-sent there is
- * no flag. The only packets dropped are sprint commands that AntiHunger replaces with its own.
+ * no flag. The only packets dropped are sprint commands that AntiHunger replaces with its own, and
+ * the brand and channel list BrandSpoof hides.
  */
 @Mixin(Connection.class)
 public class ConnectionMixin {
@@ -31,6 +35,21 @@ public class ConnectionMixin {
         cancellable = true
     )
     private void inky$onSend(Packet<?> packet, ChannelFutureListener listener, boolean flush, CallbackInfo ci) {
+        // PacketControl first: a packet it holds comes through here again when it is let go.
+        PacketControl control = PacketControl.INSTANCE;
+        if (control != null && control.onOutgoing((Connection) (Object) this, packet, listener, flush)) {
+            ci.cancel();
+            return;
+        }
+        if (packet instanceof ServerboundCustomPayloadPacket custom && BrandSpoof.INSTANCE != null) {
+            ServerboundCustomPayloadPacket replacement = BrandSpoof.INSTANCE.filter(custom);
+            if (replacement != custom) {
+                ci.cancel();
+                // The replacement passes through here again unchanged: a vanilla brand is left alone.
+                if (replacement != null) ((Connection) (Object) this).send(replacement, listener, flush);
+            }
+            return;
+        }
         AntiHunger hunger = AntiHunger.INSTANCE;
         if (packet instanceof ServerboundPlayerCommandPacket command) {
             if (hunger != null && hunger.filterSprintPacket(command)) ci.cancel();

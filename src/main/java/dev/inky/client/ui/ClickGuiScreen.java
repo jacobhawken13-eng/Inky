@@ -34,7 +34,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The Inky ClickGUI.
+ * The Inky ClickGUI, in its original (Classic) look; {@link ModernGuiScreen} is the other.
  *
  * <p><b>Responsive.</b> The window is laid out once in fixed design units and then scaled as a
  * whole to fit the screen, so it takes up the same share of the window at any resolution and any
@@ -109,6 +109,8 @@ public class ClickGuiScreen extends Screen {
     private Rect searchBox, enableSwitch, bindChip, holdSwitch;
     /** The block search bar and list on Search's page. */
     private final SearchBlocksPanel searchBlocks = new SearchBlocksPanel();
+    /** The packet search bar and list on PacketControl's page. */
+    private final PacketListPanel packetList = new PacketListPanel();
     /** Page opened by each rail row, parallel to railRects. */
     private final List<Integer> railPages = new ArrayList<>();
     private final List<WaypointManager.Waypoint> listWaypoints = new ArrayList<>();
@@ -118,6 +120,19 @@ public class ClickGuiScreen extends Screen {
 
     public ClickGuiScreen() {
         super(Component.literal("Inky"));
+    }
+
+    /** The ClickGUI picked in Interface: this one, or the Modern one. */
+    public static Screen create() {
+        var look = dev.inky.client.module.modules.misc.Interface.INSTANCE;
+        boolean modern = look != null && look.gui.getValue() == dev.inky.client.module.modules.misc.Interface.GuiStyle.MODERN;
+        return modern ? new ModernGuiScreen() : new ClickGuiScreen();
+    }
+
+    /** True while either ClickGUI is the open screen. */
+    public static boolean isOpen() {
+        Screen s = net.minecraft.client.Minecraft.getInstance().gui.screen();
+        return s instanceof ClickGuiScreen || s instanceof ModernGuiScreen;
     }
 
     // =============================================================================
@@ -848,6 +863,11 @@ public class ClickGuiScreen extends Screen {
             y = section(g, font, "BLOCKS", cx, y, cw);
             y = searchBlocks.draw(g, font, search, cx, y, cw, mx, my) + 6;
         }
+        // PacketControl: a bar to add any packet in the game, and the packets added.
+        if (selected instanceof dev.inky.client.module.modules.misc.PacketControl control) {
+            y = section(g, font, "PACKETS", cx, y, cw);
+            y = packetList.draw(g, font, control, cx, y, cw, mx, my, top, bot) + 6;
+        }
 
         // Settings.
         List<Setting<?>> shown = new ArrayList<>();
@@ -861,6 +881,8 @@ public class ClickGuiScreen extends Screen {
         inspTarget = Math.max(Math.min(0, bodyH() - contentH), Math.min(0, inspTarget));
         g.disableScissor();
         scrollbar(g, x + w - 7, top, bodyH(), contentH, inspScroll);
+        // PacketControl: the note on the packet under the mouse, over everything else on the page.
+        if (selected instanceof dev.inky.client.module.modules.misc.PacketControl) packetList.drawTip(g, font, mx, my, x, w, top, bot);
     }
 
     private int section(GuiGraphicsExtractor g, Font font, String title, int x, int y, int w) {
@@ -1113,12 +1135,15 @@ public class ClickGuiScreen extends Screen {
             searchFocused = false;
             return true;
         }
-        if (searchBox != null && searchBox.has(mx, my)) { searchFocused = true; searchBlocks.unfocus(); return true; }
+        if (searchBox != null && searchBox.has(mx, my)) { searchFocused = true; searchBlocks.unfocus(); packetList.unfocus(); return true; }
         searchFocused = false;
         if (selected instanceof dev.inky.client.module.modules.render.Search search
                 && mx >= inspectX() && my >= bodyTop() && my < bodyBottom()
                 && searchBlocks.mouseClicked(search, mx, my)) return true;
-        if (!(mx >= inspectX() && my >= bodyTop() && my < bodyBottom())) searchBlocks.unfocus();
+        if (selected instanceof dev.inky.client.module.modules.misc.PacketControl control
+                && mx >= inspectX() && my >= bodyTop() && my < bodyBottom()
+                && packetList.mouseClicked(control, mx, my)) return true;
+        if (!(mx >= inspectX() && my >= bodyTop() && my < bodyBottom())) { searchBlocks.unfocus(); packetList.unfocus(); }
 
         for (int i = 0; i < railRects.size(); i++) {
             if (!railRects.get(i).has(mx, my)) continue;
@@ -1302,7 +1327,10 @@ public class ClickGuiScreen extends Screen {
             return true;
         }
 
-        if (key == GLFW.GLFW_KEY_F && (event.modifiers() & GLFW.GLFW_MOD_CONTROL) != 0) { searchFocused = true; searchBlocks.unfocus(); return true; }
+        if (key == GLFW.GLFW_KEY_F && (event.modifiers() & GLFW.GLFW_MOD_CONTROL) != 0) { searchFocused = true; searchBlocks.unfocus(); packetList.unfocus(); return true; }
+
+        if (packetList.focused() && selected instanceof dev.inky.client.module.modules.misc.PacketControl control
+                && packetList.keyPressed(control, key)) return true;
 
         if (searchBlocks.focused() && selected instanceof dev.inky.client.module.modules.render.Search search
                 && searchBlocks.keyPressed(search, key)) return true;
@@ -1337,6 +1365,7 @@ public class ClickGuiScreen extends Screen {
     @Override
     public boolean charTyped(CharacterEvent event) {
         if (searchBlocks.focused() && searchBlocks.charTyped((char) event.codepoint())) return true;
+        if (packetList.focused() && packetList.charTyped((char) event.codepoint())) return true;
         if (searchFocused) {
             char c = (char) event.codepoint();
             if (c >= ' ' && query.length() < 32) {
@@ -1357,6 +1386,7 @@ public class ClickGuiScreen extends Screen {
         dragging = null;
         searchFocused = false;
         searchBlocks.unfocus();
+        packetList.unfocus();
         InkyClient.CONFIG.save();
         closingAt = System.currentTimeMillis();
     }
@@ -1416,6 +1446,11 @@ public class ClickGuiScreen extends Screen {
             for (Setting<?> s : selected.getSettings()) {
                 if (s instanceof ColorSetting cs && s.isVisible()) { expanded.add(cs); break; }
             }
+        }
+        if ("packets".equals(capturePage)) {
+            page = Category.MISC.ordinal();
+            selected = InkyClient.MODULE_MANAGER.getByName("PacketControl");
+            packetList.debugOpen();
         }
         selectedWaypoint = System.getProperty("inky.captureWaypoint");
         openedAt = 1; // skip the opening transition

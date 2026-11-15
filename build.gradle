@@ -10,8 +10,19 @@ base {
     archivesName = project.archives_base_name
 }
 
+loom {
+    runs {
+        // A dev server of its own, so it does not share the client's run folder (for testing
+        // against a real Fabric server, which does the handshakes mod-detection plugins probe).
+        server {
+            runDir "run-server"
+        }
+    }
+}
+
 repositories {
     // Loom adds the Minecraft/Fabric repositories automatically; only add mod deps here.
+    mavenCentral()
 }
 
 dependencies {
@@ -21,6 +32,12 @@ dependencies {
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
+    // Chromium for the in-game schematic browser. The Java side ships inside the mod jar; the
+    // Chromium binaries themselves (about 150 MB) are downloaded on first use by jcefmaven.
+    implementation "me.friwi:jcefmaven:${project.jcefmaven_version}"
+    include "me.friwi:jcefmaven:${project.jcefmaven_version}"
+    include "me.friwi:jcef-api:${project.jcef_api_version}"
+
     // Unit tests for the parts that need no running game (movement prediction, ballistics).
     testImplementation platform("org.junit:junit-bom:5.13.4")
     testImplementation "org.junit.jupiter:junit-jupiter"
@@ -29,6 +46,11 @@ dependencies {
 
 test {
     useJUnitPlatform()
+    // Optional folder of real schematic downloads for SchematicReaderTest: -Pinky.schematicSamples=path
+    if (project.hasProperty("inky.schematicSamples")) {
+        systemProperty "inky.schematicSamples", project.property("inky.schematicSamples")
+    }
+    testLogging { showStandardStreams = true }
 }
 
 processResources {

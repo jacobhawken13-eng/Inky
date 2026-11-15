@@ -43,6 +43,9 @@ public class InkyClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         LOG.info("{} {} initialising", MOD_NAME, VERSION);
+        // Chromium keeps the game from exiting until it is shut down.
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(
+            client -> dev.inky.client.browser.WebBrowser.shutdown());
 
         dev.inky.client.module.Module.bindClient();
         MODULE_MANAGER.init();
@@ -57,10 +60,21 @@ public class InkyClient implements ClientModInitializer {
         GUI_LAYOUT.load();
         CONFIG.load();
 
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register(
+            (handler, sender, client) -> client.execute(dev.inky.client.schematic.CommandPacer::noticeIfAny));
+
+        // Answers to the paste's commands: "not loaded", and the forceload list.
+        net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.GAME.register(
+            (message, overlay) -> dev.inky.client.schematic.FarPaster.onMessage(message));
+
         // End of the tick: hotkeys, the test harnesses, then any pending config write. Modules run
         // at the start of the tick instead (below).
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             KEYBIND_MANAGER.tick(client);
+            dev.inky.client.schematic.WorldSaver.tick(client);
+            dev.inky.client.schematic.ContainerMemory.tick(client);
+            dev.inky.client.schematic.CommandPacer.tick(client);
+            dev.inky.client.module.modules.misc.PacketControl.tick();
             dev.inky.client.core.GammaOverride.tick();
             dev.inky.client.core.PhaseSelfTest.tick(client);
             dev.inky.client.core.FlySelfTest.tick(client);
@@ -83,6 +97,28 @@ public class InkyClient implements ClientModInitializer {
             dev.inky.client.core.WaypointSelfTest.tick(client);
             dev.inky.client.core.VisualSelfTest.tick(client);
             dev.inky.client.core.FeatureSelfTest.tick(client);
+            dev.inky.client.core.ClickTPSelfTest.tick(client);
+            dev.inky.client.core.ServerScannerSelfTest.tick(client);
+            dev.inky.client.core.RevealSelfTest.tick(client);
+            dev.inky.client.core.ChestEspSelfTest.tick(client);
+            dev.inky.client.core.EnchantOracleSelfTest.tick(client);
+            dev.inky.client.core.LightLeakSelfTest.tick(client);
+            dev.inky.client.core.EnchantForgeSelfTest.tick(client);
+            dev.inky.client.core.ItemPeekSelfTest.tick(client);
+            dev.inky.client.core.EndPortalFinderSelfTest.tick(client);
+            dev.inky.client.core.HologramSelfTest.tick(client);
+            dev.inky.client.core.BrowserSelfTest.tick(client);
+            dev.inky.client.core.UndoSelfTest.tick(client);
+            dev.inky.client.core.BuildToolsSelfTest.tick(client);
+            dev.inky.client.core.CornerToolSelfTest.tick(client);
+            dev.inky.client.core.FarPasteSelfTest.tick(client);
+            dev.inky.client.core.BarrierSelfTest.tick(client);
+            dev.inky.client.core.StopSelfTest.tick(client);
+            dev.inky.client.core.RescanSelfTest.tick(client);
+            dev.inky.client.core.PacerSelfTest.tick(client);
+            dev.inky.client.core.ClearSelfTest.tick(client);
+            dev.inky.client.core.BrandSpoofSelfTest.tick(client);
+            dev.inky.client.core.PacketControlSelfTest.tick(client);
             dev.inky.client.core.MovementSelfTest.tick(client);
             CONFIG.flushIfDirty();
             dev.inky.client.core.DebugCapture.tick(client);

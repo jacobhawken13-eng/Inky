@@ -83,6 +83,10 @@ public final class DebugCapture {
                         mc.gui.setScreen(new dev.inky.client.ui.HudPreviewScreen());
                         InkyClient.NOTIFICATIONS.push("ESP enabled", true);
                         InkyClient.NOTIFICATIONS.push("AutoFish disabled", false);
+                    } else if (Boolean.getBoolean("inky.captureModern")) {
+                        dev.inky.client.ui.ModernGuiScreen screen = new dev.inky.client.ui.ModernGuiScreen();
+                        screen.debugPreset();
+                        mc.gui.setScreen(screen);
                     } else {
                         ClickGuiScreen screen = new ClickGuiScreen();
                         screen.debugPreset();

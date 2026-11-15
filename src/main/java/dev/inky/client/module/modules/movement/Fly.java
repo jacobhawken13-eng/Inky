@@ -7,6 +7,8 @@ import dev.inky.client.event.events.TickEvent;
 import dev.inky.client.module.Category;
 import dev.inky.client.module.Module;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -150,6 +152,24 @@ public class Fly extends Module {
         abilities.setFlyingSpeed(savedFlySpeed);
     }
 
+    /**
+     * True when the server is not counting this as floating at all, so no dip is needed.
+     *
+     * <p>Its check ({@code ServerGamePacketListenerImpl.noBlocksAround}) only counts you as
+     * floating when every block in your box, widened by a sixteenth and reaching 0.55 below your
+     * feet, is air. Flying along a wall, over a roof or just above the ground is therefore free,
+     * and so is flying while you may fly anyway, gliding, levitating or spectating. Dipping only
+     * when it is really needed keeps the flight smooth.
+     */
+    static boolean floatingIsFree(net.minecraft.world.entity.Entity entity) {
+        if (entity instanceof LocalPlayer p
+                && (p.getAbilities().mayfly || p.isSpectator() || p.isFallFlying() || p.hasEffect(MobEffects.LEVITATION))) {
+            return true;
+        }
+        AABB around = entity.getBoundingBox().inflate(0.0625).expandTowards(0, -0.55, 0);
+        return !entity.level().getBlockStates(around).allMatch(net.minecraft.world.level.block.state.BlockState::isAir);
+    }
+
     /** True while the packet mixin should report being on the ground. */
     public boolean shouldSpoofGround() {
         LocalPlayer p = mc.player;
@@ -196,7 +216,7 @@ public class Fly extends Module {
         }
 
         boolean needsAntiKick = mode.getValue() == Mode.VANILLA || mode.getValue() == Mode.MOTION;
-        if (needsAntiKick && antiKick.get() && !p.onGround()) {
+        if (needsAntiKick && antiKick.get() && !p.onGround() && !floatingIsFree(p)) {
             if (restoreDip) {
                 out = out.add(0, KICK_DIP, 0);
                 restoreDip = false;
@@ -208,6 +228,8 @@ public class Fly extends Module {
                 out = new Vec3(out.x, -KICK_DIP, out.z);
                 kickTicks = 0;
             }
+        } else if (needsAntiKick) {
+            kickTicks = 0; // the server's count starts again whenever you are not floating
         }
 
         double step = out.length();

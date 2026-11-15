@@ -35,7 +35,11 @@ import java.util.Map;
  *   <li>rasterises glyphs <b>unhinted</b>, so outlines keep their true shape;</li>
  *   <li>keeps <b>fractional advances</b> and applies the font's <b>kerning</b>;</li>
  *   <li>positions each glyph at one of three <b>sub-pixel</b> offsets, so spacing is even;</li>
- *   <li>rasterises at the exact on-screen pixel size and draws glyphs 1:1 at native resolution.</li>
+ *   <li>rasterises at the exact on-screen pixel size, fractions of a pixel included (FreeType
+ *       sizes go down to a 64th), and draws glyphs 1:1 at native resolution. Sizes used to be
+ *       rounded to whole pixels and the glyphs then stretched the last percent or two to fit,
+ *       which with nearest sampling doubled or dropped the odd pixel column and left stems
+ *       looking ragged at any window size where the scale was not a whole number.</li>
  * </ul>
  *
  * <p>Glyphs are packed lazily into atlas pages per font and pixel size. If FreeType cannot be
@@ -45,7 +49,7 @@ public final class SmoothText {
 
     private SmoothText() {}
 
-    private static final int SUBPIXEL = 3;
+    private static final int SUBPIXEL = 4;
     private static final int PAGE = 1024;
     /** Slight gamma lift so thin stems on dark backgrounds do not look washed out. */
     private static final double GAMMA = Double.parseDouble(System.getProperty("inky.textGamma", "0.85"));
@@ -86,22 +90,30 @@ public final class SmoothText {
 
     private static final class SizedFace {
         final FontFile file;
-        final int em;
+        /** The size in 64ths of a pixel, as FreeType takes it, and in pixels. */
+        final int em64;
+        final float em;
         final float ascender;
         final Map<Long, Glyph> glyphs = new HashMap<>();
         final List<Page> pages = new ArrayList<>();
         final String key;
 
-        SizedFace(FontFile file, int em, float ascender, String key) {
+        SizedFace(FontFile file, int em64, float ascender, String key) {
             this.file = file;
-            this.em = em;
+            this.em64 = em64;
+            this.em = em64 / 64f;
             this.ascender = ascender;
             this.key = key;
         }
     }
 
     private static final Map<String, FontFile> FILES = new HashMap<>();
-    private static final Map<String, SizedFace> FACES = new HashMap<>();
+    /**
+     * Sizes in use, most recently used last. Every window size has its own, so the oldest are let
+     * go, atlas pages and all, once there are more than a screen and the HUD can be using at once.
+     */
+    private static final int MAX_FACES = 16;
+    private static final Map<String, SizedFace> FACES = new LinkedHashMap<>(32, 0.75f, true);
 
     private static final Map<String, Float> WIDTHS = new LinkedHashMap<>(512, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Float> e) { return size() > 4096; }
@@ -141,18 +153,31 @@ public final class SmoothText {
         return f;
     }
 
-    private static SizedFace face(String fileName, int em) {
-        String key = fileName + "@" + em;
+    /** Sets the face to a size given in 64ths of a pixel. Caller holds the library lock. */
+    private static void setSize(FT_Face face, int em64) {
+        FreeType.FT_Set_Char_Size(face, 0, em64, 72, 72); // at 72 dpi a point is a pixel
+    }
+
+    private static SizedFace face(String fileName, int em64) {
+        String key = fileName + "@" + em64;
         SizedFace sf = FACES.get(key);
         if (sf != null) return sf;
         FontFile file = file(fileName);
         if (file == null) return null;
         synchronized (FreeTypeUtil.LIBRARY_LOCK) {
-            FreeType.FT_Set_Pixel_Sizes(file.face, 0, em);
+            setSize(file.face, em64);
             float ascender = file.face.size().metrics().ascender() / 64f;
-            sf = new SizedFace(file, em, ascender, key);
+            sf = new SizedFace(file, em64, ascender, key);
         }
         FACES.put(key, sf);
+        if (FACES.size() > MAX_FACES) {
+            var eldest = FACES.entrySet().iterator();
+            SizedFace old = eldest.next().getValue();
+            eldest.remove();
+            for (Page p : old.pages) Minecraft.getInstance().getTextureManager().release(p.id);
+            String gone = "|" + old.key + "|";
+            WIDTHS.keySet().removeIf(k -> k.startsWith(gone));
+        }
         return sf;
     }
 
@@ -163,7 +188,7 @@ public final class SmoothText {
 
         synchronized (FreeTypeUtil.LIBRARY_LOCK) {
             FT_Face face = sf.file.face;
-            FreeType.FT_Set_Pixel_Sizes(face, 0, sf.em);
+            setSize(face, sf.em64);
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 FT_Vector shift = FreeTypeUtil.setVector(FT_Vector.malloc(stack), bin / (float) SUBPIXEL, 0f);
                 FreeType.FT_Set_Transform(face, null, shift);
@@ -226,16 +251,19 @@ public final class SmoothText {
         }
         if (page == null || page.penY + h + 1 >= PAGE) {
             String safe = sf.key.replace(".ttf", "").replace('@', '_').toLowerCase(java.util.Locale.ROOT);
-            page = new Page(Identifier.fromNamespaceAndPath("inky-client", "text/" + safe + "_" + sf.pages.size()));
+            // Numbered apart from any page of this size that was let go earlier and made again.
+            page = new Page(Identifier.fromNamespaceAndPath("inky-client", "text/" + safe + "_" + sf.pages.size() + "_" + (pageSerial++)));
             sf.pages.add(page);
         }
         return page;
     }
 
+    private static int pageSerial;
+
     private static float kern(SizedFace sf, int left, int right) {
         if (!sf.file.kerning || left == 0 || right == 0) return 0f;
         synchronized (FreeTypeUtil.LIBRARY_LOCK) {
-            FreeType.FT_Set_Pixel_Sizes(sf.file.face, 0, sf.em);
+            setSize(sf.file.face, sf.em64);
             try (MemoryStack stack = MemoryStack.stackPush()) {
                 FT_Vector v = FT_Vector.malloc(stack);
                 FreeType.FT_Get_Kerning(sf.file.face, left, right, FreeType.FT_KERNING_UNFITTED, v);
@@ -257,12 +285,12 @@ public final class SmoothText {
 
     /** Width of {@code s} in drawing units at the given pixel scale. */
     public static float width(String s, String fileName, float size, float pixelScale) {
-        String cacheKey = fileName + '|' + size + '|' + pixelScale + '|' + s;
+        int em64 = Math.max(64, Math.round(size * pixelScale * 64f));
+        String cacheKey = "|" + fileName + "@" + em64 + "|" + size + "|" + s;
         Float cached = WIDTHS.get(cacheKey);
         if (cached != null) return cached;
 
-        int em = Math.max(1, Math.round(size * pixelScale));
-        SizedFace sf = face(fileName, em);
+        SizedFace sf = face(fileName, em64);
         if (sf == null) return s.length() * size * 0.55f;
 
         float pen = 0f;
@@ -275,7 +303,7 @@ public final class SmoothText {
             prev = g.index();
         }
         flush(sf);
-        float w = pen / pixelScale * (size * pixelScale / em);
+        float w = pen * size / sf.em;
         WIDTHS.put(cacheKey, w);
         return w;
     }
@@ -286,10 +314,12 @@ public final class SmoothText {
      */
     public static void draw(GuiGraphicsExtractor g, String s, float x, float y, int color,
                             String fileName, float size, float pixelScale) {
-        int em = Math.max(1, Math.round(size * pixelScale));
-        SizedFace sf = face(fileName, em);
+        SizedFace sf = face(fileName, Math.max(64, Math.round(size * pixelScale * 64f)));
         if (sf == null) return;
-        float unit = em / size; // screen pixels per drawing unit for this face
+        float em = sf.em;
+        // Screen pixels per drawing unit for this face: the scale itself, to within a 64th of a pixel
+        // over the whole em, so every texel lands on one screen pixel.
+        float unit = em / size;
 
         float penX = x * unit;
         int baseline = Math.round(y * unit + em * 0.86f);

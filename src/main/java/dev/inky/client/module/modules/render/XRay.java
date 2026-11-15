@@ -72,6 +72,8 @@ public class XRay extends Module {
         "Remember valuable blocks in every chunk you load, even after you leave, and show them on the World Map", true));
     public final BooleanSetting veinLabels = register(new BooleanSetting("Vein Labels",
         "One label per vein of valuable ore: what it is, how many, how far", true));
+    public final BooleanSetting labelCommon = register(new BooleanSetting("Label Common Ores",
+        "Label iron, copper, coal, redstone, lapis, quartz, amethyst and the rest too. Rare ores still get their labels first", true));
 
     public final BooleanSetting fullbright = register(new BooleanSetting("Fullbright", "Max brightness while active", true));
     public final BooleanSetting outline    = register(new BooleanSetting("Outline", "Outline each vein in its colour: its outer edges, fading with distance", true));
@@ -486,7 +488,7 @@ public class XRay extends Module {
         Map<Long, OreMemory.Ore> byPos = new java.util.HashMap<>();
         for (BlockPos p : outlineCache) {
             OreMemory.Ore ore = OreMemory.of(mc.level.getBlockState(p).getBlock());
-            if (ore != null && ore.valuable()) byPos.put(p.asLong(), ore);
+            if (ore != null && (ore.valuable() || labelCommon.get())) byPos.put(p.asLong(), ore);
         }
         List<Vein> out = new ArrayList<>();
         java.util.Set<Long> seen = new java.util.HashSet<>();
@@ -518,7 +520,10 @@ public class XRay extends Module {
         if (!isEnabled() || !veinLabels.get() || veins.isEmpty() || mc.player == null || !WorldToScreen.begin()) return;
         Vec3 cam = WorldToScreen.cameraPos();
         List<Vein> sorted = new ArrayList<>(veins);
-        sorted.sort(java.util.Comparator.comparingDouble(v -> cam.distanceToSqr(v.x(), v.y(), v.z())));
+        // Rare ores claim label space first, nearest first; common ores fill in what is left, so a
+        // cave of iron never pushes a diamond's label off the screen.
+        sorted.sort(java.util.Comparator.<Vein>comparingInt(v -> v.ore().valuable() ? 0 : 1)
+            .thenComparingDouble(v -> cam.distanceToSqr(v.x(), v.y(), v.z())));
         Font font = mc.font;
 
         // Nearest first, so a near vein keeps its label and the far one it would cover gives way.
@@ -530,13 +535,29 @@ public class XRay extends Module {
             if (pt == null) continue;
             double dist = Math.sqrt(cam.distanceToSqr(v.x(), v.y(), v.z()));
             VeinLabel l = layout(font, v, pt, dist);
-            float[] box = { l.x() - l.w() * l.scale() / 2f - 2, l.y() - LABEL_H * l.scale() - 2,
-                            l.x() + l.w() * l.scale() / 2f + 2, l.y() + 2 };
-            boolean overlaps = false;
-            for (float[] t : taken) {
-                if (box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1]) { overlaps = true; break; }
+            // A label that would cover one already placed moves up above it, a few times at most;
+            // veins close together used to lose their labels altogether.
+            float step = LABEL_H * l.scale() + 3;
+            float[] box = null;
+            int screenH = mc.getWindow().getGuiScaledHeight();
+            for (int tries = 0; tries <= 6; tries++) {
+                // Where it belongs, then one step up, one down, two up, two down...
+                int shift = (tries + 1) / 2 * (tries % 2 == 1 ? -1 : 1);
+                float y = l.y() + shift * step;
+                float[] b = { l.x() - l.w() * l.scale() / 2f - 2, y - LABEL_H * l.scale() - 2, l.x() + l.w() * l.scale() / 2f + 2, y + 2 };
+                if (tries > 0 && (b[1] < 0 || b[3] > screenH)) continue; // moved off the screen
+
+                boolean overlaps = false;
+                for (float[] t : taken) {
+                    if (b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]) { overlaps = true; break; }
+                }
+                if (!overlaps) {
+                    box = b;
+                    if (shift != 0) l = new VeinLabel(l.vein(), l.x(), y, l.scale(), l.opacity(), l.w(), l.name(), l.count(), l.dist(), l.centre());
+                    break;
+                }
             }
-            if (overlaps) continue;
+            if (box == null) continue;
             taken.add(box);
             labels.add(l);
         }
@@ -550,7 +571,7 @@ public class XRay extends Module {
         }
     }
 
-    private static final int MAX_LABELS = 12, LABEL_H = 16, PAD = 3, ICON = 12, GAP = 4;
+    private static final int MAX_LABELS = 20, LABEL_H = 16, PAD = 3, ICON = 12, GAP = 4;
 
     private record VeinLabel(Vein vein, float x, float y, float scale, float opacity, int w,
                              String name, String count, String dist, WorldToScreen.Point centre) {}
@@ -602,7 +623,7 @@ public class XRay extends Module {
         g.pose().popMatrix();
 
         int tx = ix + ICON + GAP, ty = y + 4;
-        Draw.str(g, font, l.name(), tx, ty, colour, Draw.Face.BOLD);
+        Draw.str(g, font, l.name(), tx, ty, readable(colour), Draw.Face.BOLD);
         tx += Draw.widthBold(font, l.name()) + GAP;
         if (l.count() != null) {
             int cw = Draw.width(font, l.count()) + 6;
@@ -614,6 +635,20 @@ public class XRay extends Module {
         tx += 1 + GAP;
         Draw.str(g, font, l.dist(), tx, ty, Palette.TEXT_MID);
         g.pose().popMatrix();
+    }
+
+    /**
+     * The ore colour, lifted until it reads on the dark panel: spawner purple, lapis blue and coal
+     * grey were too dark for their names to be read, above all on far labels that fade.
+     */
+    private static int readable(int argb) {
+        int r = argb >> 16 & 0xFF, g = argb >> 8 & 0xFF, b = argb & 0xFF;
+        double lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+        double lift = Math.max(0, 0.72 - lum) / 0.72 * 0.6; // how far towards white, darker colours more
+        r += (int) ((255 - r) * lift);
+        g += (int) ((255 - g) * lift);
+        b += (int) ((255 - b) * lift);
+        return (argb & 0xFF000000) | r << 16 | g << 8 | b;
     }
 
     private static final java.util.EnumMap<OreMemory.Ore, net.minecraft.world.item.ItemStack> ICONS =

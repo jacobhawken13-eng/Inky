@@ -47,6 +47,8 @@ public class Nametags extends Module {
     public final BooleanSetting gameMode = register(new BooleanSetting("Game Mode", "Show S, C, A or SP for the player's game mode", false));
     public final BooleanSetting items    = register(new BooleanSetting("Items", "Show armour and held items above the tag", true));
     public final BooleanSetting durability = register(new BooleanSetting("Durability", "Show how much durability items have left, in percent", true));
+    public final BooleanSetting effects  = register(new BooleanSetting("Effects",
+        "Show the player's potion effects (strength, speed, fire resistance...), read from the effect swirls the server sends", true));
     public final NumberSetting<Float> scale = register(new NumberSetting<>("Scale", "Tag size multiplier", 1.0f, 0.5f, 2.0f));
     public final NumberSetting<Integer> range = register(new NumberSetting<>("Range", "Furthest tag distance in blocks", 128, 16, 512));
 
@@ -186,8 +188,32 @@ public class Nametags extends Module {
             if (gold > 0) Draw.round(g, bx, by, gold, 2, 1, 0xFFFFC832);
         }
 
-        if (items.get()) drawItems(g, font, p, y);
+        int above = effects.get() ? drawEffects(g, p, y) : y;
+        if (items.get()) drawItems(g, font, p, above);
         g.pose().popMatrix();
+    }
+
+    private static final int EFFECT = 9;
+
+    /**
+     * The player's effects in a row above the tag, rimmed red when harmful. Beacon effects are
+     * dimmed. Returns the top of the row, where the item tray goes.
+     */
+    private int drawEffects(GuiGraphicsExtractor g, Player p, int tagY) {
+        List<net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect>> seen = dev.inky.client.util.SeenEffects.of(p);
+        if (seen.isEmpty()) return tagY;
+        boolean ambient = dev.inky.client.util.SeenEffects.ambient(p);
+        int cell = EFFECT + 3, rowW = seen.size() * cell + 3, rowH = EFFECT + 4;
+        int x = -rowW / 2, y = tagY - rowH - 2;
+        Draw.round(g, x, y, rowW, rowH, 3, 0xB0121218);
+        int ix = x + 3;
+        for (var effect : seen) {
+            if (!effect.value().isBeneficial()) Draw.round(g, ix - 1, y + 1, EFFECT + 2, EFFECT + 2, 2, 0x90FF5050);
+            g.blitSprite(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,
+                net.minecraft.client.gui.Hud.getMobEffectSprite(effect), ix, y + 2, EFFECT, EFFECT, ambient ? 0.55f : 1f);
+            ix += cell;
+        }
+        return y;
     }
 
     /** The player's equipment above the tag, on a tray, each with a durability bar. */

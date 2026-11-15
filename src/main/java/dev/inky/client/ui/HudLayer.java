@@ -54,7 +54,7 @@ public final class HudLayer {
         Perf.frame();
         Minecraft mc = Minecraft.getInstance();
         if (mc.gui.hud.isHidden()) return;
-        if (mc.gui.screen() instanceof ClickGuiScreen || mc.gui.screen() instanceof HudEditorScreen) return;
+        if (ClickGuiScreen.isOpen() || mc.gui.screen() instanceof HudEditorScreen) return;
         // The overlay sits above the whole game window, so with an inventory or chest open the HUD
         // drawn into it would cover that screen; in the normal game the screen covers the HUD.
         if (dev.inky.client.module.modules.misc.StreamProof.active()
@@ -72,6 +72,20 @@ public final class HudLayer {
         if (items != null) items.renderLabels(out);
         var logouts = dev.inky.client.module.modules.render.LogoutSpots.INSTANCE;
         if (logouts != null) logouts.renderLabels(out);
+        var reveal = dev.inky.client.module.modules.render.Reveal.INSTANCE;
+        if (reveal != null) reveal.renderLabels(out);
+        var mobInfo = dev.inky.client.module.modules.render.MobInfo.INSTANCE;
+        if (mobInfo != null) mobInfo.renderLabels(out);
+        var lightLeak = dev.inky.client.module.modules.render.LightLeak.INSTANCE;
+        if (lightLeak != null) lightLeak.renderLabels(out);
+        var portalFinder = dev.inky.client.module.modules.render.EndPortalFinder.INSTANCE;
+        if (portalFinder != null) portalFinder.renderLabels(out);
+        var itemPeek = dev.inky.client.module.modules.render.ItemPeek.INSTANCE;
+        if (itemPeek != null) itemPeek.renderPanel(out);
+        var hologram = dev.inky.client.module.modules.render.Hologram.INSTANCE;
+        if (hologram != null) hologram.renderPanel(out);
+        var cornerTool = dev.inky.client.module.modules.render.CornerTool.INSTANCE;
+        if (cornerTool != null) cornerTool.renderHint(out);
         var tracers = dev.inky.client.module.modules.render.Tracers.INSTANCE;
         if (tracers != null) tracers.renderOffscreen(out);
         draw(out);

@@ -23,6 +23,11 @@ public class Interface extends Module {
 
     public enum HudSize { SMALL, NORMAL, LARGE }
 
+    /** Which ClickGUI opens: Modern is the card grid, Classic the three panes it replaced. */
+    public enum GuiStyle { MODERN, CLASSIC }
+
+    public final EnumSetting<GuiStyle> gui = register(new EnumSetting<>("ClickGUI",
+        "Modern: tabs, a grid of module cards and a settings sheet. Classic: the original three panes", GuiStyle.MODERN));
     public final EnumSetting<Theme> theme = register(new EnumSetting<>("Theme",
         "Look of the ClickGUI and HUD: Inky glass, Neon glow, Frost glass, Terminal, Aurora gradients or Carbon", Theme.INKY));
     public final BooleanSetting customAccent = register(new BooleanSetting("Custom Accent",
@@ -48,6 +53,13 @@ public class Interface extends Module {
         showPing.visibleWhen(watermark::get);
         showTime.visibleWhen(watermark::get);
         listInfo.visibleWhen(moduleList::get);
+        // Changed with a ClickGUI open: the other one takes its place there and then.
+        gui.onChanged(() -> {
+            if (mc == null) return;
+            mc.execute(() -> {
+                if (dev.inky.client.ui.ClickGuiScreen.isOpen()) mc.gui.setScreen(dev.inky.client.ui.ClickGuiScreen.create());
+            });
+        });
         applyLook();
     }
 

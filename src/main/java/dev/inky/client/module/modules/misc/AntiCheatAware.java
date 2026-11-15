@@ -55,7 +55,7 @@ public class AntiCheatAware extends Module {
     public final BooleanSetting pauseClips = register(new BooleanSetting("Pause Clips",
         "Turn off Phase vertical and wall clips (Auto Doors keeps working)", true));
     public final BooleanSetting pauseMovement = register(new BooleanSetting("Pause Movement",
-        "Turn off Fly, BoatFly, EntityFly, ElytraFly, Speed, Step, Spider, Jesus, NoSlow, Scaffold, AntiHunger, Rewind, AntiVoid and GhostBridge", true));
+        "Turn off Fly, BoatFly, EntityFly, ElytraFly, Speed, Step, Spider, Jesus, NoSlow, Scaffold, AntiHunger, Rewind, AntiVoid, GhostBridge and ClickTP", true));
     public final BooleanSetting pauseCombat = register(new BooleanSetting("Pause Reach Hacks",
         "Turn off Reach, Hitbox and Burrow, which anti-cheats catch whatever they do; the other combat modules aim and hit the way a player does", true));
 
@@ -63,7 +63,8 @@ public class AntiCheatAware extends Module {
         Fly.class, BoatFly.class, EntityFly.class, ElytraFly.class, Speed.class, Step.class,
         Spider.class, Jesus.class, NoSlow.class, Scaffold.class,
         dev.inky.client.module.modules.player.AntiHunger.class, dev.inky.client.module.modules.movement.Rewind.class,
-        dev.inky.client.module.modules.movement.AntiVoid.class, dev.inky.client.module.modules.movement.GhostBridge.class);
+        dev.inky.client.module.modules.movement.AntiVoid.class, dev.inky.client.module.modules.movement.GhostBridge.class,
+        dev.inky.client.module.modules.movement.ClickTP.class);
     /**
      * Only what cannot be done the way a player does it: Reach and Hitbox hit past what the server
      * allows, and Burrow fakes a jump with extra movement packets. The rest aim through the

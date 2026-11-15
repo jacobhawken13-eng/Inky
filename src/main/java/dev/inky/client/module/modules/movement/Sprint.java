@@ -50,6 +50,12 @@ public class Sprint extends Module {
         if (p.isCrouching() && !p.isUnderWater() && !(noSlow != null && noSlow.noSneakSlow())) return false;
         if (p.isUsingItem() && !(noSlow != null && noSlow.noItemSlow())) return false;
         var keys = p.input.keyPresses;
+        if (mode.getValue() == Mode.STRICT) {
+            // The rest of the game's own rules (LocalPlayer.isSprintingPossible): Blindness stops
+            // you sprinting, and so does wading in water unless you are flying or swimming under it.
+            if (p.hasEffect(net.minecraft.world.effect.MobEffects.BLINDNESS)) return false;
+            if (p.isInWater() && !p.isUnderWater() && !p.getAbilities().flying) return false;
+        }
         if (mode.getValue() == Mode.OMNI) {
             if (stopInWater.get() && p.isInWater() && !p.isSwimming()) return false;
             return keys.forward() || keys.backward() || keys.left() || keys.right();

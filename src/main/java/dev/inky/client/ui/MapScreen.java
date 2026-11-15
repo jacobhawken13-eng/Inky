@@ -554,7 +554,7 @@ public class MapScreen extends Screen {
     private void addWaypoint(int x, int z) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) return;
-        int y = mc.level.hasChunk(x >> 4, z >> 4)
+        int y = mc.level.getChunkSource().hasChunk(x >> 4, z >> 4) // ClientLevel.hasChunk is always true
             ? mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z)
             : mc.player.getBlockY();
         List<WaypointManager.Waypoint> list = WaypointManager.INSTANCE.current();

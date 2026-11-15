@@ -177,6 +177,20 @@ public final class WaypointManager {
         return wp;
     }
 
+    /**
+     * Adds or replaces (by name, ignoring case, in that dimension) a waypoint in another dimension
+     * of the current world, such as where a compass seen in the Overworld points in the Nether.
+     */
+    public Waypoint add(String name, int x, int y, int z, String dimension) {
+        ensureLoaded();
+        List<Waypoint> list = byWorld.computeIfAbsent(worldKey(), k -> new ArrayList<>());
+        list.removeIf(w -> w.name().equalsIgnoreCase(name) && w.dimension().equals(dimension));
+        Waypoint wp = new Waypoint(name, x, y, z, dimension, COLORS[Math.floorMod(list.size(), COLORS.length)], false, false);
+        list.add(wp);
+        save();
+        return wp;
+    }
+
     /** Adds a numbered waypoint at the player's feet. Returns null when not in a world. */
     public Waypoint addHere() {
         Minecraft mc = Minecraft.getInstance();

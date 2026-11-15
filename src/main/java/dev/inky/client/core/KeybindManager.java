@@ -28,6 +28,8 @@ public class KeybindManager {
     private KeyMapping clipDownKey;
     private KeyMapping rewindKey;
     private KeyMapping mapKey;
+    private KeyMapping schematicKey;
+    private KeyMapping cornerToolKey;
 
     public void init() {
         guiKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
@@ -44,12 +46,22 @@ public class KeybindManager {
             "key.inky-client.rewind", GLFW.GLFW_KEY_UNKNOWN, KeyMapping.Category.MISC));
         mapKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key.inky-client.worldmap", GLFW.GLFW_KEY_M, KeyMapping.Category.MISC));
+        schematicKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+            "key.inky-client.schematics", GLFW.GLFW_KEY_B, KeyMapping.Category.MISC));
+        cornerToolKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+            "key.inky-client.cornertool", GLFW.GLFW_KEY_G, KeyMapping.Category.MISC));
     }
 
     /** Called once per client tick. */
     public void tick(Minecraft client) {
+        while (cornerToolKey.consumeClick()) {
+            var tool = dev.inky.client.module.modules.render.CornerTool.INSTANCE;
+            if (client.gui.screen() != null || tool == null) continue;
+            tool.toggle();
+            InkyClient.NOTIFICATIONS.push(tool.isEnabled() ? "Corner Tool on: right click places a ghost block, left click sets a corner" : "Corner Tool off", tool.isEnabled());
+        }
         while (guiKey.consumeClick()) {
-            if (client.gui.screen() == null) client.gui.setScreen(new ClickGuiScreen());
+            if (client.gui.screen() == null) client.gui.setScreen(ClickGuiScreen.create());
         }
         while (clipUpKey.consumeClick()) {
             if (client.gui.screen() == null) dev.inky.client.module.modules.movement.Phase.INSTANCE.clipUp();
@@ -70,6 +82,9 @@ public class KeybindManager {
         }
         while (mapKey.consumeClick()) {
             if (client.gui.screen() == null && client.player != null) client.gui.setScreen(new dev.inky.client.ui.MapScreen());
+        }
+        while (schematicKey.consumeClick()) {
+            if (client.gui.screen() == null && client.player != null) client.gui.setScreen(new dev.inky.client.ui.SchematicScreen());
         }
         while (hudKey.consumeClick()) {
             if (client.gui.screen() == null) client.gui.setScreen(new HudEditorScreen());

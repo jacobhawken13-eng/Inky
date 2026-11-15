@@ -91,6 +91,14 @@ public class Freecam extends Module {
         camPitch = Mth.clamp(camPitch + (float) dy * 0.15F, -90F, 90F);
     }
 
+    /** For the self-tests: puts the camera at a spot, looking a given way. */
+    public void debugPlace(Vec3 pos, float yaw, float pitch) {
+        cameraPos = pos;
+        prevCameraPos = pos;
+        camYaw = yaw;
+        camPitch = pitch;
+    }
+
     public float getYaw()   { return camYaw; }
     public float getPitch() { return camPitch; }
 

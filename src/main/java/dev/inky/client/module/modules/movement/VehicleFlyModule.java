@@ -134,7 +134,7 @@ public abstract class VehicleFlyModule extends Module {
             velocity.z + (tz - velocity.z) * k);
 
         Vec3 out = velocity;
-        if (mode.getValue() == Mode.FLY && antiKick.get()) {
+        if (mode.getValue() == Mode.FLY && antiKick.get() && !Fly.floatingIsFree(vehicle)) {
             if (restoreDip) {
                 out = out.add(0, KICK_DIP, 0);
                 restoreDip = false;
@@ -144,6 +144,8 @@ public abstract class VehicleFlyModule extends Module {
                 restoreDip = velocity.y >= 0;
                 kickTicks = 0;
             }
+        } else {
+            kickTicks = 0; // the server's count starts again whenever the vehicle is not floating
         }
 
         double step = out.length();

@@ -14,6 +14,12 @@ public class ZoomMouseMixin {
 
     @Inject(method = "onScroll", at = @At("HEAD"), cancellable = true)
     private void inky$zoomScroll(long handle, double xoffset, double yoffset, CallbackInfo ci) {
+        var corners = dev.inky.client.module.modules.render.CornerTool.INSTANCE;
+        if (corners != null && corners.capturesScroll()) {
+            corners.onScroll(yoffset);
+            ci.cancel();
+            return;
+        }
         Freecam freecam = Freecam.INSTANCE;
         if (freecam != null && freecam.capturesScroll()) {
             freecam.onScroll(yoffset);

@@ -120,6 +120,18 @@ public final class Icons {
         ring(6.8f, 6.8f, 4.2f, T),
         capsule(9.9f, 9.9f, 13.6f, 13.6f, 1.25f)));
 
+    public static final Icon CHEVRON_DOWN = new Icon("chevron_down", List.of(
+        capsule(4.4f, 6.4f, 8f, 10.0f, 1.15f), capsule(8f, 10.0f, 11.6f, 6.4f, 1.15f)));
+
+    public static final Icon CHEVRON_UP = new Icon("chevron_up", List.of(
+        capsule(4.4f, 9.6f, 8f, 6.0f, 1.15f), capsule(8f, 6.0f, 11.6f, 9.6f, 1.15f)));
+
+    public static final Icon CHECK = new Icon("check", List.of(
+        capsule(3.6f, 8.6f, 6.6f, 11.6f, 1.2f), capsule(6.6f, 11.6f, 12.6f, 4.8f, 1.2f)));
+
+    public static final Icon CLOSE = new Icon("close", List.of(
+        capsule(4.6f, 4.6f, 11.4f, 11.4f, 1.1f), capsule(11.4f, 4.6f, 4.6f, 11.4f, 1.1f)));
+
     public static Icon forCategory(Category c) {
         return switch (c) {
             case COMBAT   -> SWORD;
