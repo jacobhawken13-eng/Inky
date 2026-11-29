@@ -145,21 +145,60 @@ public class Reveal extends Module {
     private static final double CAUSE_RANGE = 6.0;
     private static final double GHOST_RANGE = 64.0;
 
+    /** How much a clue says on its own. A suspect is shown once their clues add up to {@link #SHOW_SCORE}. */
+    public enum Strength {
+        /** Has innocent explanations most of the time (a quiet leave, chat from elsewhere). */
+        WEAK(1),
+        /** Usually means hidden, on a single server (a name that completes but is not listed). */
+        MEDIUM(2),
+        /** Only a hidden player near you explains it: they did something right here. */
+        STRONG(4);
+        public final int points;
+        Strength(int points) { this.points = points; }
+    }
+
+    /** One clue: what it was, how strong, when (game tick and wall clock), and where if known. */
+    public record Clue(String text, Strength strength, long tick, long time, BlockPos pos) {}
+
+    public static final int SHOW_SCORE = 4;
+
     public static final class Suspect {
         final String name;
-        final Set<String> clues = new LinkedHashSet<>();
+        final Map<String, Clue> clues = new LinkedHashMap<>();
         String rank;
         long lastClue;
         Suspect(String name) { this.name = name; }
         public String name() { return name; }
-        public Set<String> clues() { return clues; }
+        public Set<String> clues() { return clues.keySet(); }
+        public List<Clue> clueList() { return List.copyOf(clues.values()); }
         /** Their staff rank, when the tab list showed one; else null. */
         public String rank() { return rank; }
+        /** All clues added up, each counted once. */
+        public int score() {
+            int s = 0;
+            for (Clue c : clues.values()) s += c.strength().points;
+            return s;
+        }
+        /** The clue to show: the strongest, the newest among equals. */
+        public Clue best() {
+            Clue best = null;
+            for (Clue c : clues.values()) {
+                if (best == null || c.strength().points > best.strength().points
+                    || (c.strength() == best.strength() && c.tick() >= best.tick())) best = c;
+            }
+            return best;
+        }
+        /** Where they were last placed, or null. */
+        public BlockPos lastPos() {
+            Clue last = null;
+            for (Clue c : clues.values()) if (c.pos() != null && (last == null || c.tick() >= last.tick())) last = c;
+            return last == null ? null : last.pos();
+        }
     }
 
     private record Change(UUID id, String name, String rank, boolean joined, long tick) {}
     private record Said(String text, long tick) {}
-    private record Ghost(BlockPos pos, String what, long time) {}
+    public record Ghost(BlockPos pos, String what, long time) {}
 
     private long tick, inWorld, lastInteract = -1000;
     private int probeIndex;
@@ -191,6 +230,14 @@ public class Reveal extends Module {
     private volatile Ping ping;
     private long nextPing = 200;
     private String listNote, lastPing;
+    /**
+     * Set once the server list or tab header counts far more players than the tab list holds: a
+     * network of servers. Counting, name completion, chat and quiet leaves then point at players
+     * on the network's other servers, not at hidden ones, so those clues are not used.
+     */
+    private boolean network;
+    private String networkNote;
+    private final Set<String> unlistedSeen = new HashSet<>();
 
     // Ghost activity.
     private final List<Ghost> ghostSpots = new ArrayList<>();
@@ -254,7 +301,36 @@ public class Reveal extends Module {
         probeIndex = 0;
         nextPing = 200;
         listNote = null;
+        network = false;
+        networkNote = null;
+        unlistedSeen.clear();
         stopPing();
+    }
+
+    /** True once this looks like one server of a network (see {@link #network}). */
+    public boolean onNetwork() {
+        return network;
+    }
+
+    /** A dim line about the network, or null. */
+    public String networkNote() {
+        return networkNote;
+    }
+
+    /** Marks this as a network, dropping the clues that only mean something on a single server. */
+    private void markNetwork(int online, String where) {
+        networkNote = "Network: " + PlayerCounts.shortCount(online) + " online, " + (tab.size() + 1) + " on your server";
+        if (network) return;
+        network = true;
+        listNote = null;
+        headerNote = null;
+        completionHits.clear();
+        int before = suspects.size();
+        suspects.values().removeIf(s -> s.clues.values().stream().noneMatch(c -> c.strength() == Strength.STRONG));
+        InkyClient.LOG.info("[Reveal] {} counts {} players, the tab list {}: a network. Dropped {} suspects from counting and name lists",
+            where, online, tab.size() + 1, before - suspects.size());
+        tell("This server is part of a network (" + PlayerCounts.shortCount(online) + " online across it). "
+            + "Reveal now only uses what happens near you: unseen sounds, pickups, hits and blocks");
     }
 
     // -- Invisibility (LivingEntityRendererMixin) --------------------------------------------------
@@ -308,7 +384,10 @@ public class Reveal extends Module {
             suspects.keySet().removeIf(names::contains);
             suspects.values().removeIf(s -> tick - s.lastClue > SUSPECT_LIFE);
             settleChanges();
-            probe(connection);
+            if (!network) {
+                probe(connection);
+                if (inWorld % 20 == 0) unlisted(connection);
+            }
             if (serverList.get()) pingTick();
         }
         if (ghosts.get()) ghostSpots.removeIf(g -> System.currentTimeMillis() - g.time() > GHOST_LIFE);
@@ -358,8 +437,8 @@ public class Reveal extends Module {
             // Checked even when a leave message came: PremiumVanish and SuperVanish send a fake one
             // when staff vanish, but the tab plugin's team for them stays until they really go.
             if (!c.joined() && ownTeamStays(c.name())) {
-                clue(c.name(), announced ? "left with a leave message, but their own scoreboard team is still there (a fake leave?)"
-                    : "left the tab list, but their own scoreboard team is still there");
+                clue(c.name(), announced ? "fake leave: their scoreboard team stayed" : "left the tab list, team stayed",
+                    announced && !network ? Strength.STRONG : network ? Strength.WEAK : Strength.MEDIUM, null);
             }
             if (announced) {
                 announcesChanges = true;
@@ -367,6 +446,8 @@ public class Reveal extends Module {
                 else announcedLeaves.remove(lower);
                 continue;
             }
+            // On a network, players leave the tab list quietly all the time: they moved to another server.
+            if (network) continue;
             // Where the server never shows leaves, a silent one means nothing, except from staff:
             // they are the ones with vanish, and they rarely really leave that quietly.
             boolean staff = c.rank() != null && staffOnly.get();
@@ -376,7 +457,7 @@ public class Reveal extends Module {
                 // A silent join only means something where joins are normally announced.
                 if (announcesChanges) tell(who + " appeared without a join message: they were probably vanished or spectating");
             } else {
-                clue(c.name(), "left the tab list without a leave message");
+                clue(c.name(), "left without a leave message", staff ? Strength.MEDIUM : Strength.WEAK, null);
                 if (staff) suspects.get(c.name().toLowerCase(Locale.ROOT)).rank = c.rank();
             }
         }
@@ -411,7 +492,7 @@ public class Reveal extends Module {
         BlockPos pos = BlockPos.containing(where);
         String at = " at " + pos.getX() + ", " + pos.getY() + ", " + pos.getZ();
         if (name != null) {
-            clue(name, what + " near you while hidden");
+            clue(name, what + " near you", Strength.STRONG, pos);
             ghost(pos, name + " " + what, name + " " + what + at + ", hidden from you: they are there");
         } else {
             ghost(pos, "someone " + what, "Someone you cannot see " + what + at);
@@ -463,24 +544,100 @@ public class Reveal extends Module {
         if (!isEnabled() || !vanish.get() || mc.getConnection() == null || sender == null) return;
         if (mc.getConnection().getPlayerInfo(sender) != null) return;
         String name = everSeen.get(sender);
-        // After a leave message they may just be on another server of the network, whose chat is shared.
-        if (name != null && !announcedLeaves.contains(name.toLowerCase(Locale.ROOT))) clue(name, "chatted while not in the tab list");
+        // After a leave message, or anywhere on a network, they may just be on another server whose chat is shared.
+        if (network || name == null || announcedLeaves.contains(name.toLowerCase(Locale.ROOT))) return;
+        clue(name, "chatted while not in the tab list", Strength.WEAK, null);
+    }
+
+    /**
+     * Players the server keeps in your player list but marks as not listed: they exist on this
+     * server but the tab list leaves them out, which some vanish setups do. Only real accounts
+     * (version 4 ids, or 3 on offline servers) with real names; NPC plugins use version 2.
+     */
+    private void unlisted(net.minecraft.client.multiplayer.ClientPacketListener connection) {
+        Set<PlayerInfo> listed = new HashSet<>(connection.getListedOnlinePlayers());
+        // A server that lists nobody at all just does not use the tab list.
+        if (listed.isEmpty()) return;
+        for (PlayerInfo info : connection.getOnlinePlayers()) {
+            if (listed.contains(info)) continue;
+            UUID id = info.getProfile().id();
+            String name = info.getProfile().name();
+            if (id.equals(mc.player.getUUID()) || (id.version() != 4 && id.version() != 3) || !NAME.matcher(name).matches()) continue;
+            if (mc.level.getPlayerByUUID(id) != null) continue; // you can see them anyway
+            if (unlistedSeen.add(name.toLowerCase(Locale.ROOT))) continue; // twice in a row, not just joining
+            clue(name, "known to the server but left off the tab list", Strength.MEDIUM, null);
+        }
+    }
+
+    // -- Hidden actors: sounds --------------------------------------------------------------------
+
+    private static final double SOUND_RANGE = 32;
+
+    /**
+     * A sound the server played at a place (ClientPacketListenerMixin). Sounds a player makes
+     * (eating, hits, armour, placing blocks) are sent to everyone near except that player; one
+     * with nobody you can see near it was made by someone hidden from you.
+     */
+    public void onSound(String soundId, net.minecraft.sounds.SoundSource source, double x, double y, double z) {
+        if (!isEnabled() || !vanish.get() || mc.level == null || mc.player == null || inWorld < 40) return;
+        String what = playerSound(soundId, source);
+        if (what == null) return;
+        Vec3 at = new Vec3(x, y, z);
+        double d = mc.player.position().distanceTo(at);
+        if (d < 3 || d > SOUND_RANGE) return;
+        // The packet rounds the position to an eighth of a block; anything alive within a few blocks could be its maker.
+        if (!mc.level.getEntitiesOfClass(LivingEntity.class, new AABB(BlockPos.containing(at)).inflate(4), e -> e != mc.player).isEmpty()) return;
+        BlockPos pos = BlockPos.containing(at);
+        ghost(pos, "someone " + what, "Someone you cannot see " + what + " at " + pos.getX() + ", " + pos.getY() + ", " + pos.getZ()
+            + " (" + Math.round(d) + "m away)");
+    }
+
+    /** A sound tied to an entity: if you do not have that entity, it is hidden from you. */
+    public void onEntitySound(int entityId, String soundId, net.minecraft.sounds.SoundSource source) {
+        if (!isEnabled() || !vanish.get() || mc.level == null || mc.player == null) return;
+        if (mc.level.getEntity(entityId) != null || !playerIds.containsKey(entityId)) return;
+        String what = playerSound(soundId, source);
+        UUID uuid = playerIds.get(entityId);
+        String name = everSeen.get(uuid);
+        if (name != null && what != null) clue(name, what + " (heard, not seen)", Strength.STRONG, null);
+    }
+
+    /** What a player did to make this sound, or null when it is not one a player makes. */
+    static String playerSound(String id, net.minecraft.sounds.SoundSource source) {
+        if (id == null) return null;
+        String s = id.startsWith("minecraft:") ? id.substring(10) : id;
+        if (s.endsWith(".place") && s.startsWith("block.")) return "placed a block";
+        if (source != net.minecraft.sounds.SoundSource.PLAYERS) return null;
+        if (s.contains("burp") || s.endsWith(".eat")) return "ate";
+        if (s.endsWith(".drink") || s.contains("honey_drink")) return "drank";
+        if (s.startsWith("entity.player.attack")) return "attacked";
+        if (s.startsWith("entity.player.hurt")) return "got hurt";
+        if (s.startsWith("item.armor.equip")) return "put on armour";
+        if (s.startsWith("item.shield")) return "used a shield";
+        if (s.startsWith("entity.player.levelup")) return "levelled up";
+        if (s.startsWith("item.totem")) return "used a totem";
+        if (s.contains("bow") || s.contains("crossbow") || s.contains("trident")) return "fired";
+        if (s.startsWith("entity.experience_orb")) return "picked up xp";
+        if (s.startsWith("item.")) return "used an item";
+        if (s.startsWith("entity.player")) return "moved";
+        return null;
     }
 
     private static final Pattern ONLINE = Pattern.compile("(?i)(?:online|players)[^0-9\\n]{0,12}(\\d{1,4})|(\\d{1,4})\\s*/\\s*\\d{1,4}");
 
     /** The tab list header and footer: many servers print how many are online there. */
     public void onTabList(Component header, Component footer) {
-        if (!isEnabled() || !vanish.get() || mc.getConnection() == null) return;
-        var m = ONLINE.matcher(header.getString() + "\n" + footer.getString());
-        String note = null;
-        int shown = tab.size() + 1;
-        while (m.find()) {
-            int n = Integer.parseInt(m.group(1) != null ? m.group(1) : m.group(2));
-            // A much bigger number is the whole network, not this server.
-            if (n > shown && n <= shown + 10) note = "Tab header: " + n + " online, tab list: " + shown;
+        if (!isEnabled() || !vanish.get() || mc.getConnection() == null || inWorld < 100) return;
+        int n = PlayerCounts.headerCount(header.getString() + "\n" + footer.getString());
+        if (n < 0) return;
+        PlayerCounts.Verdict v = PlayerCounts.compare(n, tab.size() + 1);
+        if (v.kind() == PlayerCounts.Kind.NETWORK) {
+            markNetwork(n, "The tab header");
+            return;
         }
-        if (note != null && !note.equals(headerNote)) tell(note + ". Someone may be hidden");
+        String note = v.kind() == PlayerCounts.Kind.HIDDEN && !network
+            ? "Tab header: " + n + " online, tab list: " + v.shown() + " (" + v.gap() + " hidden)" : null;
+        if (note != null && !note.equals(headerNote)) tell(note);
         headerNote = note;
     }
 
@@ -518,7 +675,7 @@ public class Reveal extends Module {
     /** The answer to a completion request: any name offered that the tab list does not show. */
     public void onSuggestions(ClientboundCommandSuggestionsPacket packet) {
         int i = packet.id() - PROBE_ID;
-        if (!isEnabled() || !vanish.get() || i < 0 || i >= NAME_COMMANDS.size() || mc.player == null) return;
+        if (!isEnabled() || !vanish.get() || i < 0 || i >= NAME_COMMANDS.size() || mc.player == null || network) return;
         Set<String> names = lowerNames();
         String me = mc.player.getName().getString().toLowerCase(Locale.ROOT);
         for (var entry : packet.suggestions()) {
@@ -528,21 +685,54 @@ public class Reveal extends Module {
             if (lower.equals(me) || names.contains(lower)) continue;
             // Twice, so a player who just left is not counted.
             if (completionHits.merge(lower, 1, Integer::sum) >= 2) {
-                clue(text, "completes in /" + NAME_COMMANDS.get(i) + " but is not in the tab list");
+                clue(text, "completes in /" + NAME_COMMANDS.get(i) + " but is not listed", Strength.MEDIUM, null);
             }
+        }
+        // A command that completes far more names than the tab list holds lists the whole network.
+        if (packet.suggestions().size() > Math.max(30, (tab.size() + 1) * 2)) {
+            InkyClient.LOG.info("[Reveal] /{} completes {} names with {} in the tab list: treating it as a network",
+                NAME_COMMANDS.get(i), packet.suggestions().size(), tab.size() + 1);
+            markNetwork(packet.suggestions().size(), "Name completion");
         }
     }
 
-    private void clue(String name, String clue) {
+    private void clue(String name, String clue, Strength strength, BlockPos pos) {
         String key = name.toLowerCase(Locale.ROOT);
         Suspect s = suspects.computeIfAbsent(key, k -> new Suspect(name));
         s.lastClue = tick;
-        if (s.clues.add(clue)) tell(name + " may be vanished: " + clue);
+        int before = s.score();
+        boolean fresh = !s.clues.containsKey(clue);
+        s.clues.put(clue, new Clue(clue, strength, tick, System.currentTimeMillis(), pos == null ? null : pos.immutable()));
+        // Say so once they cross the line, and for every new strong clue after that.
+        if (s.score() >= SHOW_SCORE && (before < SHOW_SCORE || (fresh && strength == Strength.STRONG))) {
+            tell(name + " is probably hidden near you: " + clue);
+        } else if (fresh) {
+            InkyClient.LOG.info("[Reveal] weak clue for {} ({}): {}", name, strength, clue);
+        }
     }
 
-    /** Names that are probably on the server but hidden from you, with what gave each away. */
+    /** Everyone with any clue at all, shown or not, with what gave each away. */
     public List<Suspect> suspects() {
         return List.copyOf(suspects.values());
+    }
+
+    /** The suspects whose clues add up to enough to show, strongest first. */
+    public List<Suspect> shownSuspects() {
+        List<Suspect> out = new ArrayList<>();
+        for (Suspect s : suspects.values()) if (s.score() >= SHOW_SCORE) out.add(s);
+        out.sort(Comparator.comparingInt(Suspect::score).reversed());
+        return out;
+    }
+
+    /** Unseen activity of the last minute, newest first: what, where and when. */
+    public List<Ghost> recentGhosts() {
+        long now = System.currentTimeMillis();
+        List<Ghost> out = new ArrayList<>();
+        for (int i = ghostSpots.size() - 1; i >= 0; i--) {
+            Ghost g = ghostSpots.get(i);
+            if (now - g.time() < 60_000) out.add(g);
+        }
+        return out;
     }
 
     // -- Vanish: the server list --------------------------------------------------------------------
@@ -562,7 +752,7 @@ public class Reveal extends Module {
             }
             return;
         }
-        if (tick < nextPing) return;
+        if (tick < nextPing || network) return;
         nextPing = tick + PING_EVERY;
         Ping started = new Ping(new ServerStatusPinger(), new ServerData(current.name, current.ip, ServerData.Type.OTHER), tick);
         ping = started;
@@ -588,25 +778,30 @@ public class Reveal extends Module {
 
     private void compare(ServerStatus.Players players) {
         int shown = tab.size() + 1; // and you
-        lastPing = players.online() + " online, sample " + players.sample().size() + ", tab " + shown;
+        PlayerCounts.Verdict v = PlayerCounts.compare(players.online(), shown);
+        lastPing = players.online() + " online, sample " + players.sample().size() + ", tab " + shown + ", " + v.kind();
+        if (v.kind() == PlayerCounts.Kind.NETWORK) {
+            // Thousands more online than in your tab list are on the network's other servers, not hidden.
+            markNetwork(players.online(), "The server list");
+            return;
+        }
+        if (network) return;
         Set<String> names = lowerNames();
         String me = mc.player == null ? "" : mc.player.getName().getString().toLowerCase(Locale.ROOT);
         for (NameAndId p : players.sample()) {
             String lower = p.name().toLowerCase(Locale.ROOT);
             if (NAME.matcher(p.name()).matches() && !lower.equals(me) && !names.contains(lower)) {
-                clue(p.name(), "on the server list but not in the tab list");
+                clue(p.name(), "on the server list but not in the tab list", Strength.STRONG, null);
             }
         }
-        String note = players.online() > shown
-            ? "Server list: " + players.online() + " online, tab list: " + shown
+        String note = v.kind() == PlayerCounts.Kind.HIDDEN
+            ? "Server list: " + players.online() + " online, tab list: " + shown + " (" + v.gap() + " hidden)"
             : null;
-        if (note != null && !note.equals(listNote)) {
-            tell(note + ". " + (players.online() - shown) + " hidden, or on another server of the network");
-        }
+        if (note != null && !note.equals(listNote)) tell(note);
         listNote = note;
     }
 
-    /** The server list and tab list disagreeing, or null. */
+    /** The server list and tab list disagreeing by a few on a single server, or null. */
     public String listNote() {
         return listNote != null ? listNote : headerNote;
     }
@@ -878,7 +1073,7 @@ public class Reveal extends Module {
 
     @Override
     public String getInfo() {
-        int n = spectating.size() + suspects.size();
+        int n = spectating.size() + shownSuspects().size();
         return n == 0 ? null : Integer.toString(n);
     }
 

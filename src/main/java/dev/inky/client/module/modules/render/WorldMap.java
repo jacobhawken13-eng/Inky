@@ -38,6 +38,8 @@ public class WorldMap extends Module {
         "Show the valuable blocks XRay has remembered (XRay's Ore Memory)", true));
     public final BooleanSetting showPortals = register(new BooleanSetting("Show Portals",
         "Show nether portals PortalPreview has remembered", true));
+    public final BooleanSetting showBases = register(new BooleanSetting("Show Bases",
+        "Show the places BaseFinder thinks are bases, with how sure it is", true));
 
     private static final int CHUNKS_PER_TICK = 6;
 

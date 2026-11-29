@@ -55,6 +55,7 @@ public class InkyClient implements ClientModInitializer {
         HudLayer.init();
         dev.inky.client.ui.DisconnectScreenHook.init();
         dev.inky.client.ui.ChestSorterHook.init();
+        dev.inky.client.ui.AuctionPanel.init();
 
         FRIEND_MANAGER.load();
         GUI_LAYOUT.load();
@@ -103,6 +104,12 @@ public class InkyClient implements ClientModInitializer {
             dev.inky.client.core.ChestEspSelfTest.tick(client);
             dev.inky.client.core.EnchantOracleSelfTest.tick(client);
             dev.inky.client.core.LightLeakSelfTest.tick(client);
+            dev.inky.client.core.BaseFinderSelfTest.tick(client);
+            dev.inky.client.core.AuctionLookerSelfTest.tick(client);
+            dev.inky.client.core.ProbeSelfTest.tick(client);
+            dev.inky.client.core.LeakWatch.tick(client);
+            dev.inky.client.core.LeakWatchSelfTest.tick(client);
+            dev.inky.client.core.DigRadarSelfTest.tick(client);
             dev.inky.client.core.EnchantForgeSelfTest.tick(client);
             dev.inky.client.core.ItemPeekSelfTest.tick(client);
             dev.inky.client.core.EndPortalFinderSelfTest.tick(client);

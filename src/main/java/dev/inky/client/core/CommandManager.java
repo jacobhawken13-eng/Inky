@@ -53,6 +53,10 @@ public class CommandManager {
             }
             case "schem", "schematic" -> schematic(args);
             case "packets", "packet" -> packets(args);
+            case "bases", "base" -> bases();
+            case "digs", "dig" -> digs();
+            case "probe" -> probe(args);
+            case "ah", "auction", "auctions" -> mc.execute(() -> mc.gui.setScreen(new dev.inky.client.ui.AuctionScreen()));
             case "help"   -> help();
             default       -> msg("&cUnknown command &f" + args[0] + "&c. Try &f.help");
         }
@@ -302,6 +306,41 @@ public class CommandManager {
         if (sb.length() > 0) msg("&f" + sb);
     }
 
+    /** .probe, .probe watch [minutes] [below Y], .probe watch stop */
+    private void probe(String[] args) {
+        if (args.length < 2) { mc.execute(() -> DepthProbe.run(mc)); return; }
+        if (!args[1].equalsIgnoreCase("watch")) { msg("&cUsage: &f.probe &7or &f.probe watch [minutes] [below Y] &7or &f.probe watch stop"); return; }
+        if (args.length >= 3 && args[2].equalsIgnoreCase("stop")) { mc.execute(() -> LeakWatch.stop(mc)); return; }
+        int minutes = 5, y = 32;
+        try {
+            if (args.length >= 3) minutes = Math.max(1, Math.min(60, Integer.parseInt(args[2])));
+            if (args.length >= 4) y = Integer.parseInt(args[3]);
+        } catch (NumberFormatException e) {
+            msg("&cMinutes and Y must be numbers");
+            return;
+        }
+        int m = minutes, belowY = y;
+        mc.execute(() -> LeakWatch.start(m, belowY));
+    }
+
+    private void digs() {
+        var radar = dev.inky.client.module.modules.render.DigRadar.INSTANCE;
+        if (radar == null || !radar.isEnabled()) { msg("&cTurn on DigRadar first"); return; }
+        var lines = radar.describe();
+        if (lines.isEmpty()) { msg("&7Nobody seen digging or building underground yet. DigRadar notes changes while you are in range."); return; }
+        msg("&b-- Underground activity --");
+        for (String line : lines) msg("&f" + line);
+    }
+
+    private void bases() {
+        var finder = dev.inky.client.module.modules.render.BaseFinder.INSTANCE;
+        if (finder == null || !finder.isEnabled()) { msg("&cTurn on BaseFinder first"); return; }
+        var lines = finder.describe();
+        if (lines.isEmpty()) { msg("&7No likely bases yet. BaseFinder looks at every chunk you load."); return; }
+        msg("&b-- Likely bases --");
+        for (String line : lines) msg("&f" + line);
+    }
+
     private void help() {
         msg("&b-- Inky Commands --");
         msg("&f.toggle <module> &7- toggle a module");
@@ -312,6 +351,11 @@ public class CommandManager {
         msg("&f.search <add|remove|list|clear> [block] [colour] &7- blocks for Search");
         msg("&f.waypoint <add|remove|hide|show|list|clear> [name] &7- waypoints (alias .wp; also the ClickGUI page)");
         msg("&f.plugins &7- list server plugins");
+        msg("&f.bases &7- list the places BaseFinder thinks are bases");
+        msg("&f.digs &7- list where DigRadar saw people mining or building underground");
+        msg("&f.probe &7- measure how this server hides what is underground (writes a report)");
+        msg("&f.probe watch [minutes] [below Y] &7- listen for packets about hidden places (default 5 min, Y 32)");
+        msg("&f.ah &7- open the auction looker: priciest items and easy money from /ah pages you opened");
         msg("&f.rewind &7- retrace your path back to before your last fall (Rewind module)");
         msg("&f.packets <hold [seconds]|delay <ms>|drop|release|cancel|status> &7- hold, delay or drop packets (PacketControl module)");
         msg("&f.packets <add|remove> <packet> | list | clear | types [part] &7- pick single packets for it");

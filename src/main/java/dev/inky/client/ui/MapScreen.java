@@ -151,6 +151,7 @@ public class MapScreen extends Screen {
         drawGrid(g);
         if (module.showOres.get()) drawOres(g);
         if (module.showPortals.get()) drawPortals(g);
+        if (module.showBases.get()) drawBases(g);
         if (module.showWaypoints.get()) drawWaypoints(g);
         if (module.showPlayers.get()) drawPlayers(g, mc, module);
         drawSelf(g, mc);
@@ -337,6 +338,30 @@ public class MapScreen extends Screen {
         }
     }
 
+    /** BaseFinder's places: a ring sized by how sure it is, with the percentage, and its reasons on hover. */
+    private void drawBases(GuiGraphicsExtractor g) {
+        var finder = dev.inky.client.module.modules.render.BaseFinder.INSTANCE;
+        if (finder == null || !finder.isEnabled()) return;
+        for (var c : finder.shown()) {
+            double sx = screenX(c.ax() + 0.5), sy = screenY(c.az() + 0.5);
+            if (!onScreen(sx, sy, 30)) continue;
+            int ix = (int) Math.round(sx), iy = (int) Math.round(sy);
+            boolean structure = c.structure() != dev.inky.client.module.modules.render.BaseScoring.Structure.NONE;
+            int col = structure ? 0xFF8A8A96 : c.confidence() >= 75 ? Palette.accent : Palette.WARN;
+            int r = c.confidence() >= 75 ? 6 : 5;
+            g.fill(ix - r - 1, iy - r - 1, ix + r + 1, iy + r + 1, 0xFF000000);
+            g.fill(ix - r, iy - r, ix + r, iy + r, col);
+            g.fill(ix - r + 2, iy - r + 2, ix + r - 2, iy + r - 2, 0xFF101014);
+            g.fill(ix - 1, iy - 1, ix + 1, iy + 1, col);
+            // Above the marker: a waypoint made from this place puts its own name below.
+            label(g, c.confidence() + "%" + (structure ? " " + c.structure().label : ""), ix, iy - r - 12, col);
+            if (hover == null && hovered(sx, sy, r + 2)) {
+                hover = (structure ? "Probably " + c.structure().label : "Possible base " + c.confidence() + "%")
+                    + " at " + c.ax() + ", " + c.ay() + ", " + c.az() + ": " + c.summary();
+            }
+        }
+    }
+
     private void drawWaypoints(GuiGraphicsExtractor g) {
         for (WaypointManager.Waypoint w : WaypointManager.INSTANCE.visibleInDimension()) {
             double sx = screenX(w.x() + 0.5), sy = screenY(w.z() + 0.5);
@@ -471,8 +496,8 @@ public class MapScreen extends Screen {
 
         // Toggle chips, right-aligned.
         chips.clear();
-        String[] labels = { "Players", "Trails", "Ores", "Portals", "Waypoints" };
-        BooleanSetting[] settings = { module.showPlayers, module.showTrails, module.showOres, module.showPortals, module.showWaypoints };
+        String[] labels = { "Players", "Trails", "Ores", "Portals", "Bases", "Waypoints" };
+        BooleanSetting[] settings = { module.showPlayers, module.showTrails, module.showOres, module.showPortals, module.showBases, module.showWaypoints };
         int x = width - 4;
         for (int i = labels.length - 1; i >= 0; i--) {
             int w = font.width(labels[i]) + 8;

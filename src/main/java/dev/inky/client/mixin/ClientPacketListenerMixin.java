@@ -197,11 +197,154 @@ public class ClientPacketListenerMixin {
         if (!packet.overlay() && Minecraft.getInstance().isSameThread()) dev.inky.client.core.EndPortalFinderSelfTest.onSystemChat(packet.content());
     }
 
-    /** EndPortalFinder: global level events, which point at an End portal someone fills anywhere. */
+    /** EndPortalFinder: global level events, which point at an End portal someone fills anywhere. BaseFinder: all of them. */
     @Inject(method = "handleLevelEvent", at = @At("HEAD"))
     private void inky$globalEvent(net.minecraft.network.protocol.game.ClientboundLevelEventPacket packet, CallbackInfo ci) {
+        if (!Minecraft.getInstance().isSameThread()) return;
         var finder = dev.inky.client.module.modules.render.EndPortalFinder.INSTANCE;
-        if (finder != null && packet.isGlobalEvent() && Minecraft.getInstance().isSameThread()) finder.onGlobalEvent(packet.getType(), packet.getPos());
+        if (finder != null && packet.isGlobalEvent()) finder.onGlobalEvent(packet.getType(), packet.getPos());
+        var bases = dev.inky.client.module.modules.render.BaseFinder.INSTANCE;
+        if (bases != null) bases.onLevelEvent(packet.getType(), packet.getPos());
+    }
+
+    /** Reveal and BaseFinder: sounds played at a place, which say what is going on out of view. */
+    @Inject(method = "handleSoundEvent", at = @At("HEAD"))
+    private void inky$sound(net.minecraft.network.protocol.game.ClientboundSoundPacket packet, CallbackInfo ci) {
+        if (!Minecraft.getInstance().isSameThread()) return;
+        String id = packet.getSound().value().location().toString();
+        var reveal = dev.inky.client.module.modules.render.Reveal.INSTANCE;
+        if (reveal != null) reveal.onSound(id, packet.getSource(), packet.getX(), packet.getY(), packet.getZ());
+        var bases = dev.inky.client.module.modules.render.BaseFinder.INSTANCE;
+        if (bases != null) bases.onSound(id, packet.getX(), packet.getY(), packet.getZ());
+    }
+
+    // DigRadar: every block change below its line, as the server really made it.
+
+    @Inject(method = "handleBlockUpdate", at = @At("HEAD"))
+    private void inky$digBlock(ClientboundBlockUpdatePacket packet, CallbackInfo ci) {
+        var radar = dev.inky.client.module.modules.render.DigRadar.INSTANCE;
+        if (radar != null && radar.isEnabled() && Minecraft.getInstance().isSameThread()) radar.onBlock(packet.getPos(), packet.getBlockState());
+    }
+
+    @Inject(method = "handleChunkBlocksUpdate", at = @At("HEAD"))
+    private void inky$digSection(ClientboundSectionBlocksUpdatePacket packet, CallbackInfo ci) {
+        var radar = dev.inky.client.module.modules.render.DigRadar.INSTANCE;
+        if (radar != null && radar.isEnabled() && Minecraft.getInstance().isSameThread()) packet.runUpdates(radar::onBlock);
+    }
+
+    @Inject(method = "handleBlockEntityData", at = @At("HEAD"))
+    private void inky$digBlockEntity(net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket packet, CallbackInfo ci) {
+        var radar = dev.inky.client.module.modules.render.DigRadar.INSTANCE;
+        if (radar != null && radar.isEnabled() && Minecraft.getInstance().isSameThread()) {
+            radar.onBlockEntity(packet.getPos(), String.valueOf(net.minecraft.core.registries.BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(packet.getType())));
+        }
+    }
+
+    // LeakWatch (.probe watch): every packet that can name a place the server otherwise hides. Each
+    // call returns at once unless a watch is running.
+
+    @Inject(method = "handleBlockUpdate", at = @At("HEAD"))
+    private void inky$watchBlock(ClientboundBlockUpdatePacket packet, CallbackInfo ci) {
+        if (dev.inky.client.core.LeakWatch.active() && Minecraft.getInstance().isSameThread())
+            dev.inky.client.core.LeakWatch.block(packet.getPos(), packet.getBlockState());
+    }
+
+    @Inject(method = "handleChunkBlocksUpdate", at = @At("HEAD"))
+    private void inky$watchSection(ClientboundSectionBlocksUpdatePacket packet, CallbackInfo ci) {
+        if (dev.inky.client.core.LeakWatch.active() && Minecraft.getInstance().isSameThread())
+            packet.runUpdates(dev.inky.client.core.LeakWatch::block);
+    }
+
+    @Inject(method = "handleLightUpdatePacket", at = @At("HEAD"))
+    private void inky$watchLight(net.minecraft.network.protocol.game.ClientboundLightUpdatePacket packet, CallbackInfo ci) {
+        if (!dev.inky.client.core.LeakWatch.active() || !Minecraft.getInstance().isSameThread()) return;
+        var data = packet.getLightData();
+        dev.inky.client.core.LeakWatch.light(packet.getX(), packet.getZ(), data.getBlockYMask(), data.getBlockUpdates());
+    }
+
+    @Inject(method = "handleBlockEntityData", at = @At("HEAD"))
+    private void inky$watchBlockEntity(net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket packet, CallbackInfo ci) {
+        if (!dev.inky.client.core.LeakWatch.active() || !Minecraft.getInstance().isSameThread()) return;
+        var p = packet.getPos();
+        dev.inky.client.core.LeakWatch.at(dev.inky.client.core.LeakWatch.Kind.BLOCK_ENTITY, p.getX(), p.getY(), p.getZ(),
+            String.valueOf(net.minecraft.core.registries.BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(packet.getType())));
+    }
+
+    @Inject(method = "handleBlockEvent", at = @At("HEAD"))
+    private void inky$watchBlockEvent(net.minecraft.network.protocol.game.ClientboundBlockEventPacket packet, CallbackInfo ci) {
+        if (!dev.inky.client.core.LeakWatch.active() || !Minecraft.getInstance().isSameThread()) return;
+        var p = packet.getPos();
+        dev.inky.client.core.LeakWatch.at(dev.inky.client.core.LeakWatch.Kind.BLOCK_EVENT, p.getX(), p.getY(), p.getZ(),
+            net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(packet.getBlock()).getPath() + " event " + packet.getB0());
+    }
+
+    @Inject(method = "handleLevelEvent", at = @At("HEAD"))
+    private void inky$watchLevelEvent(net.minecraft.network.protocol.game.ClientboundLevelEventPacket packet, CallbackInfo ci) {
+        if (!dev.inky.client.core.LeakWatch.active() || !Minecraft.getInstance().isSameThread() || packet.isGlobalEvent()) return;
+        var p = packet.getPos();
+        dev.inky.client.core.LeakWatch.at(dev.inky.client.core.LeakWatch.Kind.LEVEL_EVENT, p.getX(), p.getY(), p.getZ(), "level event " + packet.getType());
+    }
+
+    @Inject(method = "handleSoundEvent", at = @At("HEAD"))
+    private void inky$watchSound(net.minecraft.network.protocol.game.ClientboundSoundPacket packet, CallbackInfo ci) {
+        if (!dev.inky.client.core.LeakWatch.active() || !Minecraft.getInstance().isSameThread()) return;
+        dev.inky.client.core.LeakWatch.at(dev.inky.client.core.LeakWatch.Kind.SOUND, packet.getX(), packet.getY(), packet.getZ(),
+            packet.getSound().value().location().getPath());
+    }
+
+    @Inject(method = "handleExplosion", at = @At("HEAD"))
+    private void inky$watchExplosion(ClientboundExplodePacket packet, CallbackInfo ci) {
+        if (!dev.inky.client.core.LeakWatch.active() || !Minecraft.getInstance().isSameThread()) return;
+        var c = packet.center();
+        dev.inky.client.core.LeakWatch.at(dev.inky.client.core.LeakWatch.Kind.EXPLOSION, c.x, c.y, c.z, "explosion");
+    }
+
+    @Inject(method = "handleParticleEvent", at = @At("HEAD"))
+    private void inky$watchParticles(net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket packet, CallbackInfo ci) {
+        if (!dev.inky.client.core.LeakWatch.active() || !Minecraft.getInstance().isSameThread()) return;
+        dev.inky.client.core.LeakWatch.at(dev.inky.client.core.LeakWatch.Kind.PARTICLE, packet.getX(), packet.getY(), packet.getZ(),
+            net.minecraft.core.registries.BuiltInRegistries.PARTICLE_TYPE.getKey(packet.getParticle().getType()).getPath()
+                + (packet.isOverrideLimiter() ? " (long range)" : ""));
+    }
+
+    @Inject(method = "handleAddEntity", at = @At("TAIL"))
+    private void inky$watchAddEntity(net.minecraft.network.protocol.game.ClientboundAddEntityPacket packet, CallbackInfo ci) {
+        var mc = Minecraft.getInstance();
+        if (dev.inky.client.core.LeakWatch.active() && mc.isSameThread() && mc.level != null)
+            dev.inky.client.core.LeakWatch.entityAdded(mc.level.getEntity(packet.getId()));
+    }
+
+    @Inject(method = "handleRemoveEntities", at = @At("HEAD"))
+    private void inky$watchRemove(net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket packet, CallbackInfo ci) {
+        var mc = Minecraft.getInstance();
+        if (!dev.inky.client.core.LeakWatch.active() || !mc.isSameThread() || mc.level == null) return;
+        for (int id : packet.getEntityIds()) dev.inky.client.core.LeakWatch.entityRemoved(mc.level.getEntity(id));
+    }
+
+    @Inject(method = "handleEntityPositionSync", at = @At("HEAD"))
+    private void inky$watchPositionSync(net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket packet, CallbackInfo ci) {
+        if (dev.inky.client.core.LeakWatch.active() && Minecraft.getInstance().isSameThread())
+            dev.inky.client.core.LeakWatch.orphan(packet.id(), packet.values().position(), "position sync");
+    }
+
+    @Inject(method = "handleTeleportEntity", at = @At("HEAD"))
+    private void inky$watchTeleport(net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket packet, CallbackInfo ci) {
+        if (dev.inky.client.core.LeakWatch.active() && Minecraft.getInstance().isSameThread())
+            dev.inky.client.core.LeakWatch.orphan(packet.id(), packet.relatives().isEmpty() ? packet.change().position() : null, "teleport");
+    }
+
+    @Inject(method = "handleSetEntityData", at = @At("HEAD"))
+    private void inky$watchEntityData(net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket packet, CallbackInfo ci) {
+        if (dev.inky.client.core.LeakWatch.active() && Minecraft.getInstance().isSameThread())
+            dev.inky.client.core.LeakWatch.orphan(packet.id(), null, "entity data");
+    }
+
+    /** Reveal: a sound made by an entity you may not have. */
+    @Inject(method = "handleSoundEntityEvent", at = @At("HEAD"))
+    private void inky$entitySound(net.minecraft.network.protocol.game.ClientboundSoundEntityPacket packet, CallbackInfo ci) {
+        if (!Minecraft.getInstance().isSameThread()) return;
+        var reveal = dev.inky.client.module.modules.render.Reveal.INSTANCE;
+        if (reveal != null) reveal.onEntitySound(packet.getId(), packet.getSound().value().location().toString(), packet.getSource());
     }
 
     /** ChestESP: the containers each chunk packet lists, checked against its blocks once they are in. */

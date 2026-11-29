@@ -50,9 +50,9 @@ public final class RevealSelfTest {
             if (p.isInvisible()) anyInvisible = true;
         }
         List<String> suspects = new ArrayList<>();
-        for (Reveal.Suspect s : reveal.suspects()) suspects.add(s.name() + " " + s.clues());
+        for (Reveal.Suspect s : reveal.suspects()) suspects.add(s.name() + " score " + s.score() + (s.score() >= Reveal.SHOW_SCORE ? " shown " : " hidden ") + s.clues());
         String state = "entities " + others + "; spectating " + reveal.spectators() + "; suspects " + suspects
-            + "; hud " + InkyClient.MODULE_MANAGER.getByName("Hidden Players").isEnabled() + "; list " + reveal.listNote() + "; ghosts " + reveal.ghostCount() + "; last ping " + reveal.lastPing();
+            + "; hud " + InkyClient.MODULE_MANAGER.getByName("Hidden Players").isEnabled() + "; list " + reveal.listNote() + "; ghosts " + reveal.ghostCount() + "; last ping " + reveal.lastPing() + "; network " + reveal.onNetwork() + " " + reveal.networkNote();
         if (!state.equals(last) || ticks % 400 == 0) {
             InkyClient.LOG.info("[revtest] t{} {}", ticks, state);
             last = state;

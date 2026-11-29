@@ -78,6 +78,12 @@ public final class HudLayer {
         if (mobInfo != null) mobInfo.renderLabels(out);
         var lightLeak = dev.inky.client.module.modules.render.LightLeak.INSTANCE;
         if (lightLeak != null) lightLeak.renderLabels(out);
+        var baseFinder = dev.inky.client.module.modules.render.BaseFinder.INSTANCE;
+        if (baseFinder != null) baseFinder.renderLabels(out);
+        var digRadar = dev.inky.client.module.modules.render.DigRadar.INSTANCE;
+        if (digRadar != null) digRadar.renderLabels(out);
+        var auction = dev.inky.client.module.modules.misc.AuctionLooker.INSTANCE;
+        if (auction != null) auction.renderLabels(out);
         var portalFinder = dev.inky.client.module.modules.render.EndPortalFinder.INSTANCE;
         if (portalFinder != null) portalFinder.renderLabels(out);
         var itemPeek = dev.inky.client.module.modules.render.ItemPeek.INSTANCE;

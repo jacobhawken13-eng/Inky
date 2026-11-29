@@ -125,6 +125,8 @@ public class ModuleManager {
         register(new NoRender());
         register(new PortalFinder());
         register(new StashFinder());
+        register(new BaseFinder());
+        register(new DigRadar());
         register(new Tracers());
         register(new Trajectories());
         register(new XRay());
@@ -177,6 +179,7 @@ public class ModuleManager {
         register(new ServerScanner());
         register(new BrandSpoof());
         register(new PacketControl());
+        register(new AuctionLooker());
 
         // --- Baritone (only when a Baritone jar is in the mods folder) ---
         if (dev.inky.client.baritone.BaritoneBridge.available()) {
